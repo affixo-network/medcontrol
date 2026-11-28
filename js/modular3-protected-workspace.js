@@ -1068,6 +1068,17 @@
    const settings={timezone:Intl.DateTimeFormat().resolvedOptions().timeZone};
    if(cleanLocalOrigin)settings.localCycleOrigin='protected-local-v1';
    await session.initialize({settings,medications:[],intakeLogs:[]},password.value);
+   if(cleanLocalOrigin){
+    // Optional local-only provenance, never part of an exported medical state.
+    // Failure must not roll back an already verified accessible vault/credential.
+    try{
+     const credential=JSON.parse(localStorage.getItem('medcontrol_modular3_local_credential_v1')||'null');
+     if(credential?.version===1&&/^[0-9a-f]{32}$/.test(credential.salt||'')){
+      const receipt=JSON.stringify({version:1,credentialSalt:credential.salt});
+      localStorage.setItem('medcontrol_modular3_local_cycle_origin_v1',receipt);
+     }
+    }catch(_){/* Missing or mismatched receipt leaves the reset bypass disabled. */}
+   }
    password.value='';confirmPassword.value='';beginLanguageStep();
   }catch(error){notice('Не удалось создать хранилище: '+error.message);}
   finally{button.disabled=false;}

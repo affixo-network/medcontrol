@@ -1,0 +1,45 @@
+{
+  "date": "2026-11-29",
+  "timezone": "Asia/Yerevan",
+  "baseCommit": "927671664ce2605ae01ff2b66df22bb5865ce5c0",
+  "scope": "Technical completion of commercial acceptance point1; not a commercial or medical-language approval",
+  "knownFindings": 3163,
+  "acceptedCatalogCorrections": 3063,
+  "last300": {
+    "corrected": 297,
+    "contextualFalsePositives": 3,
+    "technicalOpen": 0
+  },
+  "referenceRussianChanged": false,
+  "qualifiedMedicalLanguageSignoffs": "0/96",
+  "commercialReleaseApproved": false,
+  "nativeEditorialApproval": false,
+  "lastEightStatus": "Independently AI-reviewed descriptive localization or explicit scientific notation, not established native pharmaceutical nomenclature certification. Form names retained to avoid invented meanings; Hmong unit notation does not imply IU or an embedded numeral.",
+  "validation": {
+    "baselineBrowserUniquePass": 197,
+    "baselineRunDisclosure": "195PASS+2test-readinesserrors; only2failedcases corrected/rerunPASS, no productchange between those runs",
+    "additionalChangedLanguageFlowsPass": 86,
+    "additionalRareUnitFlowsPass": 8,
+    "originCoverageGapFollowupPass": 2,
+    "reviewedWordingFixturePass": 3063,
+    "structuralCatalogEntries": "95x639",
+    "russianReferenceIdentityPositions": 639,
+    "publicLanguageRegistry": 96,
+    "protectedSourceFilesUnchanged": 361,
+    "module2BaselineFilesUnchanged": 6,
+    "existingNodeFilesPassed": 20,
+    "registeredBrowserTests": 1115,
+    "validationEnvironment": "Local HTTP, system Chromium via Playwright1.58.2; separate synthetic profiles and records only. Required branch CI remains attached to the published commit checks."
+  },
+  "independentTechnicalReview": {
+    "criticalOpen": 0,
+    "importantOpen": 0,
+    "originLowCoverageIssue": "resolved",
+    "draftOverwriteImportantIssue": "resolved",
+    "reportsFile": "2026-11-29-point1-ai-reviews.json"
+  },
+  "draftPreservation": "Generation manual-only; import preparation manual-only, repository-read permission, no push credentials or git push, artifact candidate only. No external translation jobs invoked by this publication.",
+  "commercialAcceptanceGate": "Qualified independent clinical/native-language/in-context signoffs must be documented for96languages; AI review and successful runtime tests do not replace them. Commercial point2 has not started.",
+  "spending": "No paid resources, API credits or services purchased. Public-repository standard Linux CI only.",
+  "prohibitedResources": "No Production, Staging, Supabase, Microsoft resources or real medical records modified/accessed."
+}

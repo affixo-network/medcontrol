@@ -1,16 +1,6 @@
 name: Modular-3 Public UI Translation Drafts
 on:
-  push:
-    branches: [modular-3.000]
-    paths:
-      - 'locales/source-ru.json'
-      - 'locales/manifest.json'
-      - 'scripts/localization/translate.py'
-      - 'scripts/localization/seed.py'
-      - 'scripts/localization/refine.py'
-      - 'scripts/localization/from-english.py'
-      - 'locales/catalogs/en.json'
-      - '.github/workflows/modular3-language-drafts.yml'
+  workflow_dispatch:
 permissions:
   contents: read
   actions: read

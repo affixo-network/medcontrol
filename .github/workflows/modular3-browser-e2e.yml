@@ -3,6 +3,10 @@ on:
   push:
     branches: [modular-3.000]
     paths:
+      - 'tests/modular3-semantic-last-eight.spec.js'
+      - 'js/archive-reset-policy.js'
+      - 'tests/modular3-local-origin-provenance.spec.js'
+      - 'tests/modular3-semantic-reviewed-corrections*'
       - 'tests/modular3-functional-p1-*'
       - 'tests/functional-p1-*.cjs'
       - 'js/auth-guard.js'

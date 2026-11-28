@@ -1,0 +1,710 @@
+{
+  "humanClinicalApproval": false,
+  "reports": {
+    "independent-origin-review.json": {
+      "reviewer": "fresh AI context",
+      "reviewType": "Independent technical code review",
+      "humanClinicalApproval": false,
+      "clinicalScope": "No medical-language or clinical approval is conferred by this review.",
+      "scope": {
+        "currentRoot": "/workspace/work/medcontrol-p1-semantic-closure/app",
+        "immutableComparisonRoot": "/workspace/work/medcontrol-functional-p1/app",
+        "productFiles": [
+          "js/archive-reset-policy.js",
+          "js/modular3-protected-workspace.js"
+        ],
+        "newTestFile": "tests/modular3-local-origin-provenance.spec.js",
+        "relatedFlowsRead": [
+          "modular3-offline-credential.js: enrollment and random salt generation",
+          "modular3-protected-session.js: initialize, unlock and transact including cross-tab locks and rollback",
+          "modular3-copy-migration.js: legacy commit/resume, fresh encrypted import, existing import with preserved backup, preserved export",
+          "cloud-snapshot.js: snapshot suppression in protected mode, reset suspension, owner inventory and confirmed deletion"
+        ],
+        "actions": "Read-only review of source, diffs and saved logs. No test reruns, product edits, publication or medical adjudication."
+      },
+      "reviewedFileSha256": {
+        "js/archive-reset-policy.js": "1c076b9b059b2f3f8c6c63666934a8e029a667a2fc6d9999f76adc08c859be24",
+        "js/modular3-protected-workspace.js": "17186cc0f4bf4a036c23fa35f79beb73f259fe7aa9650285bde71166b858ebc5",
+        "tests/modular3-local-origin-provenance.spec.js": "d3a9115cea18482b2e50c47157e118a02c4e376e0ac543cdd7e4fc17d1240a21"
+      },
+      "conclusion": "No actionable Critical or Important finding identified in the reviewed origin-receipt change under supported application flows.",
+      "actionableCritical": [],
+      "actionableImportant": [],
+      "reasoning": [
+        {
+          "topic": "Portable marker and fresh import",
+          "evidence": "archive-reset-policy.js:89-106; modular3-copy-migration.js importBackup/exportPreservedBackup; modular3-offline-credential.js enroll",
+          "assessment": "The encrypted settings marker remains portable but is insufficient. Eligibility additionally requires a version-1 local receipt matching the current enrolled credential salt. Fresh import enrolls a new cryptographically random 16-byte salt; exported preserved backups contain ciphertext but no local receipt. A copied source receipt therefore does not match the imported credential."
+        },
+        {
+          "topic": "Existing-account transfer",
+          "evidence": "modular3-copy-migration.js previewExistingImport/commitExistingImport; archive-reset-policy.js:101-104",
+          "assessment": "An import that changes active data preserves the previous encrypted pair under medcontrol_modular3_preserved_before_import_v1/. That key independently disqualifies local-only bypass even though the existing credential and receipt remain. An already-included import changes no medical data and does not introduce a new origin requiring special handling."
+        },
+        {
+          "topic": "Receipt write failures",
+          "evidence": "modular3-protected-workspace.js:1070-1080; modular3-protected-session.js initialize",
+          "assessment": "The optional receipt write occurs only after initialize has verified the accessible encrypted vault/credential pair. Its separate catch neither deletes nor rolls back that pair. A failure before receipt persistence leaves the bypass disabled; a throw after successful persistence leaves a valid receipt and pair intact. Subsequent eligibility reads storage again rather than trusting write success."
+        },
+        {
+          "topic": "Old profiles, malformed or stale receipts, recovery",
+          "evidence": "archive-reset-policy.js:95-100; modular3-protected-workspace.js recover handler; modular3-offline-credential.js enroll",
+          "assessment": "Absent, malformed, wrong-version or mismatched receipt fails closed. No path infers eligibility merely from the old encrypted marker. Recovery never synthesizes a receipt and credential re-enrollment chooses a fresh random salt, so an old receipt cannot normally bless the recovered pair. Failure-closed loss of local reset eligibility for old/interrupted profiles is intentional under the stated requirement."
+        },
+        {
+          "topic": "Concurrent flows and rechecks",
+          "evidence": "modular3-protected-session.js initialize/transact; modular3-copy-migration.js importBackup/commitExistingImport; archive-reset-policy.js manualCycleReset",
+          "assessment": "Fresh initialize/import share the initialize lock and reject an existing vault or credential; credential enrollment has its own exclusive lock and rechecks the vault. Existing import and reset use the protected write lock with ciphertext checkpoint checks. Local-only eligibility is rechecked before and inside the reset transaction. A competing existing import leaves a preserved key or changes the ciphertext checkpoint; a fresh supported import cannot replace an already enrolled credential. No supported credential replacement path was found that would allow the receipt writer to bind an unrelated current credential."
+        },
+        {
+          "topic": "Cloud and legacy paths",
+          "evidence": "archive-reset-policy.js:89-106 and manualCycleReset; cloud-snapshot.js verifyOwnSnapshotInventoryForReset",
+          "assessment": "The new condition only narrows the local exception after explicit auth_unavailable. It does not convert network/inventory failures into local eligibility. Existing Supabase globals, stored auth tokens, legacy medical data/backups and preserved imports still disqualify the exception. Authenticated cloud deletion/inventory checks and ordinary-mode denial remain unchanged."
+        }
+      ],
+      "savedValidationEvidence": [
+        {
+          "file": "origin-import-red.log",
+          "observed": "One reproduced pre-fix regression fails the imported-history preservation assertion: medical records became empty on unverifiable reset."
+        },
+        {
+          "file": "origin-green.log",
+          "observed": "4 passed: imported snapshot/copy receipt rejection, missing or mismatched receipt rejection, optional receipt write failure before persistence, and error after persistence."
+        },
+        {
+          "file": "origin-transfer-restart-green.log",
+          "observed": "2 passed: imported preserved snapshot rejection and local eligibility surviving browser-process restart."
+        },
+        {
+          "file": "integrated-regression.log",
+          "observed": "195 passed; two optional-receipt fault tests failed with getState ReferenceError while reading immediately after navigation."
+        },
+        {
+          "file": "origin-followup.log",
+          "observed": "Those same two tests passed after explicit application-readiness waits were added. This supports the reported 197 distinct passing tests across the initial run and targeted follow-up; it is not a fresh all-green single-run claim."
+        }
+      ],
+      "lowerIssues": [
+        {
+          "severity": "Low",
+          "file": "app/tests/modular3-local-origin-provenance.spec.js",
+          "cause": "The after-persistence fault test proves enrollment/login/history/pair survival but does not explicitly assert the persisted receipt is correct or perform a successful eligible reset; missing/mismatched receipt coverage also does not directly enumerate malformed JSON or unsupported receipt versions. The implementation handles these cases, so this is a coverage opportunity rather than an established product defect.",
+          "minimalFix": "If extending coverage later, assert receipt credentialSalt equals the enrolled salt after the post-persistence fault, exercise successful reset, and add malformed/wrong-version receipt cases to the fail-closed loop.",
+          "status": "RESOLVED_BY_REVIEW_ADDENDUM"
+        }
+      ],
+      "validationLimitations": [
+        "No tests were rerun for this independent review; runtime evidence is from the named saved logs, combined with static control-flow review.",
+        "Concurrency, interrupted recovery and live authenticated cloud behavior were assessed statically in relevant helpers; this review did not add new fault schedules or call a live backend.",
+        "The receipt is a provenance guard against accidental eligibility through supported portable imports, not a security boundary against the device owner, developer tools, arbitrary same-origin JavaScript or malicious localStorage mutation. Such code can forge a receipt or transplant the full credential/receipt pair. No cryptographic resistance to that threat is claimed.",
+        "The full medical meaning and language catalogs are outside this code review. Human clinical approval remains false."
+      ],
+      "reviewAddenda": [
+        {
+          "scope": "Follow-up limited to the two changed provenance tests and origin-review-gap.log; no repeated product review or test execution.",
+          "testFile": "app/tests/modular3-local-origin-provenance.spec.js",
+          "newTestSha256": "0bb5b4527fc82fb8b4e1713855b6ff1ce085b180d001c8fa235553e48dc2934e",
+          "productFileHashesUnchanged": true,
+          "lowerIssueDisposition": "RESOLVED",
+          "assessment": "The missing/mismatched receipt loop now explicitly covers malformed JSON and an unsupported version with the actual credential salt, with medical state and encrypted pair preservation asserted for every case. The after-persistence fault test now verifies the exact version-1 receipt against the enrolled credential salt, exercises eligible reset, checks all six medical record arrays are empty and confirms the credential is unchanged. These additions address the previously recorded Low coverage opportunity.",
+          "savedValidation": {
+            "file": "origin-review-gap.log",
+            "observed": "2 targeted tests passed (10.3s): missing/mismatched enrollment proof and receipt fault after actual persistence."
+          },
+          "actionableCritical": [],
+          "actionableImportant": [],
+          "remainingLowerIssues": [],
+          "limitations": "Saved runtime evidence was inspected; no tests rerun. Original localStorage threat-model limits remain applicable. AI technical review is not human medical approval.",
+          "humanClinicalApproval": false
+        }
+      ]
+    },
+    "independent-final-integration-review.json": {
+      "reviewer": "fresh AI context; independent final technical integration review",
+      "humanClinicalApproval": false,
+      "commerciallyReady": false,
+      "scope": {
+        "workspace": "/workspace/work/medcontrol-p1-semantic-closure",
+        "catalogDelta": "Only the additional 289 accepted changes from remaining300-adjudicated.json across 43 languages, compared with catalog-remaining300-before/ and exact change-journal hashes.",
+        "codeDelta": "No repeated origin-code review. Previously reviewed product JS hashes verified unchanged. Final manual draft-workflow changes and preservation guard were read after the root edit.",
+        "notPerformed": [
+          "No repeat of the 61k-message/full639 semantic audit.",
+          "No new browser, Node or other test execution. Read-only custom consistency checks and saved-log inspection only.",
+          "No app edits, old-report edits, publication, external service actions or purchases."
+        ],
+        "semanticSenseSampleOrdinals": [
+          6,
+          9,
+          11,
+          12,
+          14,
+          16,
+          27,
+          30,
+          35,
+          39,
+          40,
+          41,
+          42,
+          82,
+          84,
+          115,
+          122,
+          123,
+          150,
+          152,
+          160,
+          184,
+          214,
+          218,
+          220,
+          228,
+          232,
+          241,
+          243,
+          245,
+          246,
+          247,
+          249,
+          266,
+          275,
+          288,
+          299
+        ],
+        "semanticSampleLimits": "Samples checked source/target meaning and high-risk oppositions, not native clinical or all-language certification. Unsupported expertise is not inferred for every accepted language.",
+        "authoredFixesExcludedFromIndependentSemanticReview": [
+          {
+            "unresolvedOrdinal": 10,
+            "code": "co",
+            "key": "a5e49b2e7c253894"
+          },
+          {
+            "unresolvedOrdinal": 28,
+            "code": "fy",
+            "key": "ef3d9ae58c18a0c6"
+          },
+          {
+            "unresolvedOrdinal": 29,
+            "code": "fy",
+            "key": "f97043d789e79243"
+          },
+          {
+            "unresolvedOrdinal": 38,
+            "code": "gd",
+            "key": "a5e49b2e7c253894"
+          },
+          {
+            "unresolvedOrdinal": 43,
+            "code": "gd",
+            "key": "f698bc440cabcde7"
+          }
+        ],
+        "independenceNote": "I authored those five research-supported lexical decisions. They received only mechanical application/placeholder/number verification here; their semantic correctness is expressly excluded from this independent sample."
+      },
+      "conclusion": "No unresolved actionable Critical or Important integration finding. The identified automatic machine-draft overwrite risk was resolved in the final reviewed workflow versions. Eight pre-existing terminology cases remain explicitly open, and commercial/native clinical readiness is not established.",
+      "actionableCritical": [],
+      "actionableImportant": [],
+      "resolvedImportant": [
+        {
+          "files": [
+            "app/.github/workflows/modular3-language-drafts.yml",
+            "app/.github/workflows/modular3-import-language-drafts.yml"
+          ],
+          "cause": "Before the final edit, a push changing en.json or a matching workflow file could trigger 19 translation partitions; successful workflow_run or an importer push could structurally validate machine catalogs and git push them over the reviewed catalog branch. Structural validity is not semantic approval, so this could erase the reviewed wording after publication.",
+          "minimalFixApplied": "Both workflows now expose workflow_dispatch only. The importer requires inputs.source_run_id without a historical fallback, requests contents:read/actions:read, sets persist-credentials:false, has no commit/push step, and uploads a candidate artifact for explicit review.",
+          "validation": "Directly inspected final workflows and tests/modular3-reviewed-catalog-preservation.test.cjs. Saved RED log fails on missing manual invocation before the change; saved GREEN log passes. Semantic-audit workflow registers the new guard and includes guard/workflow path filters."
+        }
+      ],
+      "integrationEvidence": [
+        "Read integrate_remaining300.py (the requested file was named integrate_, not integration_): coverage, identity, legal outcomes, placeholder gates, targeted assignment, registry disposition, fixture append and journal writes.",
+        "Independently compared every actual changed catalog against saved preimages and journal before/after SHA256. Exactly 289 message values changed across exactly 43 catalogs. No metadata or key-set differences; every changed value equals the exact accepted before/after pair, with no extra catalog-message change in the compared delta.",
+        "Fixture contains exactly 3055 unique (code,key) rows. Each of the 289 new accepted corrections occurs exactly once with exact code/key/source/before/after/reason; source identity matches the Russian reference.",
+        "All 289 accepted strings retain the Russian source placeholder multiset. All literal numeric digits are preserved. The only digit-order discrepancy was ordinal 241 (Sindhi), which legitimately reorders medication/time placeholders while preserving both counts and roles.",
+        "The only numeric strength examples in this delta preserve 500 mg, one tablet, Vitamin D substance, 2000 and IU. No IU conversion/scaling was introduced. The Gaelic example was mechanically checked but excluded from independent semantic judgment.",
+        "None of the 289 added target values is an exact copy of the English catalog value. Final delta changes catalog text only; it adds no loader/runtime English-fallback behavior. This check does not forbid legitimate loanwords.",
+        "Sampled taken/not-taken, before/after time replacement direction, pending scheduling versus temporary prescription, reset-stopped versus reset-performed, encrypted versus concentrated copy, no-overwrite/no-delete/history-retention statements, countable dose versus radiation/quantity labels, and prohibition of backdated scheduled intake. No concrete new reversal or dropped data-preservation condition identified in that sample.",
+        "Russian source bytes match immutable /workspace/work/medcontrol-functional-p1/app/locales/source-ru.json and fixture reference SHA256. Previously reviewed archive-reset-policy.js and modular3-protected-workspace.js hashes match the independent origin review. No medical-data serialization or patient-entered-data path changed in this integration.",
+        "All 11 non-applied dispositions (8 open plus 3 no-defect) retain their exact before values in final catalogs; the integration did not silently apply an unresolved candidate.",
+        "Read semantic fixture test: enforces unchanged source hash, clinicalApproval false, all 95 catalog key coverage/nonempty entries/placeholders, source identity, and exact retained corrections. Localization semantic-audit workflow invokes it. Browser testMatch includes P1 functional suites; catalog paths trigger browser and loader workflows.",
+        "Read final workflow-preservation guard and registration: verifies manual invocation, no listed automatic triggers, no contents:write or git push, explicit source run, non-persisted credentials and candidate artifact upload. The exact reviewed final workflow text meets these conditions."
+      ],
+      "savedValidationEvidence": [
+        {
+          "file": "remaining300-red.log",
+          "observed": "All 289 additional reviewed replacements absent before application."
+        },
+        {
+          "file": "remaining300-green.log",
+          "observed": "PASS:3055 wording regressions;95x639 keys/placeholders;Russian hash unchanged;clinical approval not documented."
+        },
+        {
+          "file": "remaining300-browser-results.json",
+          "observed": {
+            "startTime": "2026-11-28T19:25:47.909Z",
+            "duration": 413051.607,
+            "expected": 86,
+            "skipped": 0,
+            "unexpected": 0,
+            "flaky": 0
+          },
+          "errors": []
+        },
+        {
+          "file": "catalog-preservation-red.log",
+          "observed": "Assertion failed before workflow edits: generation must require explicit manual invocation."
+        },
+        {
+          "file": "catalog-preservation-green.log",
+          "observed": "PASS: manual generation; candidate preparation lacks repository write/push authority; automatic overwrite path disabled."
+        },
+        {
+          "file": "independent-origin-review.json and saved integrated/origin follow-up evidence",
+          "observed": "Previously completed origin review and reported197distinct passing tests retained; no repeated origin review or runtime revalidation claimed."
+        }
+      ],
+      "preExistingOpenTerminology": [
+        {
+          "unresolvedOrdinal": 23,
+          "code": "fy",
+          "key": "a27b022661a9d260",
+          "source": "суппозиторий",
+          "current": "suppository",
+          "outcome": "REQUIRES_SPECIALIST"
+        },
+        {
+          "unresolvedOrdinal": 53,
+          "code": "ha",
+          "key": "a27b022661a9d260",
+          "source": "суппозиторий",
+          "current": "suppository",
+          "outcome": "REQUIRES_SPECIALIST"
+        },
+        {
+          "unresolvedOrdinal": 63,
+          "code": "hmn",
+          "key": "00a7ef4dfa879b3d",
+          "source": "единица",
+          "current": "ib",
+          "outcome": "REQUIRES_SPECIALIST"
+        },
+        {
+          "unresolvedOrdinal": 66,
+          "code": "hmn",
+          "key": "142be59bb1e8e080",
+          "source": "ампула",
+          "current": "ib",
+          "outcome": "REQUIRES_SPECIALIST"
+        },
+        {
+          "unresolvedOrdinal": 67,
+          "code": "hmn",
+          "key": "14eaabc8eee9f90c",
+          "source": "ед.",
+          "current": "ib",
+          "outcome": "REQUIRES_SPECIALIST"
+        },
+        {
+          "unresolvedOrdinal": 96,
+          "code": "ig",
+          "key": "a27b022661a9d260",
+          "source": "суппозиторий",
+          "current": "ihe oriri",
+          "outcome": "REQUIRES_SPECIALIST"
+        },
+        {
+          "unresolvedOrdinal": 113,
+          "code": "ig",
+          "key": "f97043d789e79243",
+          "source": "пластырь",
+          "current": "mgbochi",
+          "outcome": "REQUIRES_SPECIALIST"
+        },
+        {
+          "unresolvedOrdinal": 284,
+          "code": "xh",
+          "key": "f97043d789e79243",
+          "source": "пластырь",
+          "current": "isiqwenga",
+          "outcome": "REQUIRES_SPECIALIST"
+        }
+      ],
+      "openTerminologyDisposition": "These eight cases predate this 289-change integration and were left unchanged, explicitly tracked. They are not newly introduced integration regressions and are not being represented as resolved or commercially approved.",
+      "reviewedFileSha256": {
+        "integrate_remaining300.py": "9cdb1fac946fb2169fc05577493771ccc9fa59f34e321e8ac13c637bd25c1475",
+        "remaining300-adjudicated.json": "0ecca76bacc2af32b14fa18e9b92fff9e0bab2eb19536eafd811ddfb5b6b8d6f",
+        "remaining300-change-journal.json": "e1348963ac02923689fa892dc8619346b65ab4cfc0dd695970c61c5b224a63d8",
+        "remaining300-browser-results.json": "077b265d8d2c2e9940c3ca2516597e6f909d5c25b35a9fa351e5fcdfd83b616e",
+        "app/js/archive-reset-policy.js": "1c076b9b059b2f3f8c6c63666934a8e029a667a2fc6d9999f76adc08c859be24",
+        "app/js/modular3-protected-workspace.js": "17186cc0f4bf4a036c23fa35f79beb73f259fe7aa9650285bde71166b858ebc5",
+        "app/locales/source-ru.json": "dbd318f86708f4ea9263c19417c109883ace40acff4a7a1a46ce08602818800a",
+        "app/tests/modular3-semantic-reviewed-corrections.json": "609a12ebadcc09d644b7d73071a06cbea16d3164ffe334419457283592809b6a",
+        "app/tests/modular3-semantic-reviewed-corrections.test.cjs": "0d38045e9cd724ff6136ddbec6acf98e0da9987b996c9424c190a3f1dcf2d806",
+        "app/tests/modular3-reviewed-catalog-preservation.test.cjs": "2718eca2e434946f1a6170ae528912a247bf7d4aadb4365144380504c8256642",
+        "app/.github/workflows/modular3-language-drafts.yml": "5353c8ac5050641e15485fe1f98721e32ef4fa99b686cef7e781331005eb8030",
+        "app/.github/workflows/modular3-import-language-drafts.yml": "63da1e74eec9eca3fdc74e5b2fcdb0efa6ea317916c98af992f0f185f834363b",
+        "app/.github/workflows/modular3-localization-semantic-audit.yml": "f5bde876d35bf5477d1ebfe3a7877e58c54d50d6044b58f942ad413280850808",
+        "app/playwright.modular3.config.cjs": "24af7bd65ec9f07219aed5c99965fba3204a4ad65c86495d0512a0a57dbbba7a"
+      },
+      "reviewedCatalogAfterHashes": {
+        "locales/catalogs/am.json": "a654f1938f9f1925fa1514abb4fe692788d9e199779331c727d6594e9cff1b5b",
+        "locales/catalogs/ca.json": "031cb22624ace30232b2a1994465a661158cbc63f216525daec38e236b69ddae",
+        "locales/catalogs/ceb.json": "af96bbd934868a3776de59d319309fec4f1061ed319d5a9d565483234354d2d7",
+        "locales/catalogs/co.json": "91a343a627b039a82b9b31f78dc5334698a52689097b7145266b3f89a0d25208",
+        "locales/catalogs/cy.json": "d606f8f79424fa3eae3e028716dec5da021e382131299b62c4fb5239ae09aba6",
+        "locales/catalogs/eo.json": "dd15d3c8ad3674853c1b438e535772cdbe510b4288a55c08a5fa546944111f5c",
+        "locales/catalogs/et.json": "963472fb6f66a7cc67867e5598366320c39a68d620af893acd6ffdb19a94d8f1",
+        "locales/catalogs/fy.json": "95aada06ddf94cdc8c7a7009a7c7d2b61c03d311e368f4a21502b8ee14d27ab7",
+        "locales/catalogs/ga.json": "bf3dd382b4d50d79694e564334316d27b56ea7891151bcb3f635b9b4497c01e4",
+        "locales/catalogs/gd.json": "eccf142bb360e7049bd5eaf3872dec6ea6b002891bda2a55a40f539eac48a48f",
+        "locales/catalogs/gl.json": "f51ff9406bef0cedb16745c41c91be7108829e1e4801ad9a3c4883a07f02dfe7",
+        "locales/catalogs/ha.json": "4757522a86463c3b7a8a840aab4eb0f6b9e5830e9647ad3ef99de6d95608190b",
+        "locales/catalogs/hmn.json": "8ee29914679b0d32c8eb3ef467164447f37b0e6180ca501b52fc6b7dd8e2e7de",
+        "locales/catalogs/ht.json": "91ea9b0fd906e4442cd58337f53ed42d0c9bb7b3c43bf730cdb188da56fed8b3",
+        "locales/catalogs/ig.json": "062713d087ebcbb39eacb04af3716e17e8d6ea1bb917b3880aef6d294e083cc7",
+        "locales/catalogs/ja.json": "61b97c50dcc8ed9c233d54d00f98622e4547e6526cb3226a461835a9b2701bd5",
+        "locales/catalogs/jv.json": "1d91d709e61c6d6d471190f5b203be0706ff169a7d16d81533014b28c15f6f8a",
+        "locales/catalogs/ka.json": "f187435ec3d3818b173c77aafbc016ffd95774d61e035191594607ff263d3904",
+        "locales/catalogs/km.json": "4a8567ff46cfd027031ceb3577b282c2258ebecdf3d71673aacd82fcbf235113",
+        "locales/catalogs/ko.json": "191a1a1af3a3f342b81a62d7242c6a8a10d6fecd9c4baaa2b8422cba1dd1eee5",
+        "locales/catalogs/ku.json": "e32b9642af2bfa0dc81f40ae26abe430cf68f01d07172e8ccf1d84e4ac4be5e4",
+        "locales/catalogs/ky.json": "b8bded7b28658fb7a193cf06637acdcd02c5c15d66d3967a16773f9e2af797f8",
+        "locales/catalogs/lb.json": "2b5190d2d162d6895a5d970814faca01210399a36b752e98dcff1baf97e96ffb",
+        "locales/catalogs/lo.json": "7e8e6776d1289feae3f79d87acdc40aadc1cdb7de9a87ac972149711d6294bfe",
+        "locales/catalogs/lt.json": "caa9c0679e96e2c7842541bd1d2f3fc032fd118cd2635b6ce30cf3963279ea2d",
+        "locales/catalogs/mg.json": "3a9aaf393fdf98fc159b8adc8fd1815ec10473a665f79ee1c94e36e101a4b8d9",
+        "locales/catalogs/mn.json": "9c88607ff5f1f8a561ecd04add578e54629536cea8abbcd2150dc58fcebd9344",
+        "locales/catalogs/mt.json": "5e0f3954cddddc0aed258cdb64d7aa02d0d001e8e09cdea11b796f616fde1759",
+        "locales/catalogs/my.json": "ef425bb0cca2b1471a4174536b16a8ad99d74a4fd95294abcf51d9371796e9d3",
+        "locales/catalogs/nl.json": "b3ae6c5880b5b90e3a83463c3abf7b47476b81df12eed37fc538a1a682ca4de2",
+        "locales/catalogs/ps.json": "d92e9ecea9bf557284f93407197830bca559995fa3d37312b9b5d3228df03a61",
+        "locales/catalogs/sd.json": "de42198df0b1f3f6d7bebd19216957d704cfd24cb2f4166f6e0e716aa1ade89b",
+        "locales/catalogs/si.json": "55ef74662db72070888a2baf36a175c82a5ef9b7b3dc26edb18c2dc8fa8333e8",
+        "locales/catalogs/so.json": "ecc08c39a800559ebd75e1cda8c109678816780ce94cf3105c2ae3b3a9bf0b9b",
+        "locales/catalogs/sq.json": "35703fd18983081aa50d7bd3da6ab51bbeabd14fe395b6d82372d97565729f6b",
+        "locales/catalogs/su.json": "677c791dd1910b91472fbda3bbd6774286d4d9986e4abace984b62efdca26606",
+        "locales/catalogs/sw.json": "08babab9ad274d794fc0ab63582f08a28881802aa0b99233163289deeaf11074",
+        "locales/catalogs/tg.json": "9e6ba3a0e1212890f032a9c302fffa36208a8e569ee60f695239147ca40f382f",
+        "locales/catalogs/th.json": "2e1b28be3cbec5ff97a305b82a924d93ba09ace49881860d4ce1d85949c2eefb",
+        "locales/catalogs/xh.json": "edf9d89b8791014e84eed964a09d48c2aa9a69b43d03bc14433c628e61464f3c",
+        "locales/catalogs/yi.json": "574f0d0a1b116a3b76dcf3f6c4694328c44553925472e03588e25f4c3cac5d1a",
+        "locales/catalogs/yo.json": "0a8a2c04add3a1df9e8978d773757ce08be9bcd3f17243ea5afa2d0b3b6410a4",
+        "locales/catalogs/zu.json": "7c23d3c7fc36f69b5933147d8a944f3818855208e393564f6015c277f769ee72"
+      },
+      "validationLimitations": [
+        "Runtime evidence is saved evidence, not tests rerun by this reviewer.",
+        "Exact patch/fixture consistency and sampled semantic oppositions do not certify native language, clinical suitability, or the unreviewed remainder of all catalogs.",
+        "The five authored lexical replacements require a different reviewer for independent sense approval.",
+        "Commercial medical-language sign-off remains undocumented; eight terminology cases remain open.",
+        "The prior origin-receipt review threat-model limitation remains unchanged: same-origin JavaScript/localStorage mutation or owner developer tools can forge local provenance; the receipt is not a security boundary against that actor."
+      ]
+    },
+    "independent-five-lexical-review.json": {
+      "scope": 5,
+      "reviewer": "independent AI peer review; did not author these five lexical replacements",
+      "humanClinicalApproval": false,
+      "reviewedIdentities": [
+        {
+          "code": "co",
+          "key": "a5e49b2e7c253894",
+          "unresolvedOrdinal": 10
+        },
+        {
+          "code": "fy",
+          "key": "ef3d9ae58c18a0c6",
+          "unresolvedOrdinal": 28
+        },
+        {
+          "code": "fy",
+          "key": "f97043d789e79243",
+          "unresolvedOrdinal": 29
+        },
+        {
+          "code": "gd",
+          "key": "a5e49b2e7c253894",
+          "unresolvedOrdinal": 38
+        },
+        {
+          "code": "gd",
+          "key": "f698bc440cabcde7",
+          "unresolvedOrdinal": 43
+        }
+      ],
+      "summary": "All five accepted lexical replacements are supported in their actual medication-unit/example contexts. No Critical or Important semantic defects identified within this five-row scope. Evidence-access and lexical-versus-clinical limitations are recorded per row.",
+      "criticalOrImportantFindings": [],
+      "reviews": [
+        {
+          "unresolvedOrdinal": 10,
+          "code": "co",
+          "key": "a5e49b2e7c253894",
+          "source": "таблетка",
+          "before": "tableta",
+          "after": "chjappiddetta",
+          "verdict": "ACCEPT",
+          "criticalOrImportantFindings": [],
+          "reason": "Accept. The official Corsican glossary explicitly equates French comprimé with a chjappiddetta. Comprimé is the compressed medicinal tablet, rather than a tablet computer or confection; dropping the article supplies the singular unit noun. The rendered medication-unit selector and tablet mapping provide the relevant pharmaceutical context. No Critical or Important semantic defect identified.",
+          "primaryEvidence": "https://paesidei.isula.corsica/wp-content/uploads/2024/07/ochju.pdf",
+          "evidenceRead": "Independently retrieved indexed extract from the official document: Comprimé : a chjappiddetta, in the French-Corsican glossary near printed page 106.",
+          "limitations": "Direct PDF retrieval failed with Content length is too large: 30927735. The evidence is the independently displayed official-document indexed extract, not a full-PDF read or human medical validation.",
+          "actualUsage": [
+            "app/js/intake-unit-display.js:UNIT_LABELS.ru and medication selector unit noun context",
+            "app/js/medications.js:edit_intakeUnit options and corresponding create selector"
+          ]
+        },
+        {
+          "unresolvedOrdinal": 28,
+          "code": "fy",
+          "key": "ef3d9ae58c18a0c6",
+          "source": "капля",
+          "before": "drop",
+          "after": "drip",
+          "verdict": "ACCEPT",
+          "criticalOrImportantFindings": [],
+          "reason": "Accept. Jarich Hoekstra explicitly identifies drip as the native Frisian noun corresponding to Dutch druppel, while discussing the Dutch-influenced drippel. Russian капля is a bare singular liquid-drop unit in the medication selector; the noun drip preserves that dimension and does not mean a verb commanding the user to drop something. No Critical or Important semantic defect identified.",
+          "primaryEvidence": "https://ivdnt.org/wp-content/uploads/2020/11/ewnfrysk.pdf",
+          "evidenceRead": "Directly read PDF page index 11, printed page 155, lines 345–348, identifying goefryske drip under druppel.",
+          "limitations": "This is primary linguistic evidence for a liquid-drop noun, not clinical dosing guidance or a qualified medical review. No volume conversion or additional dimension is inferred.",
+          "actualUsage": [
+            "app/js/intake-unit-display.js:UNIT_LABELS.ru and medication selector unit noun context",
+            "app/js/medications.js:edit_intakeUnit options and corresponding create selector"
+          ]
+        },
+        {
+          "unresolvedOrdinal": 29,
+          "code": "fy",
+          "key": "f97043d789e79243",
+          "source": "пластырь",
+          "before": "patch",
+          "after": "pleister",
+          "verdict": "ACCEPT",
+          "criticalOrImportantFindings": [],
+          "reason": "Accept. Native Frisian teaching material uses pleisterke on a wounded finger and pleisters in a medicine cabinet. This establishes a medical adhesive plaster/patch noun rather than a software repair patch. The Russian source is the broad пластырь unit and does not specify ingredient, wound-only use, or a release mechanism; the generic singular pleister does not add those restrictions. No Critical or Important semantic defect identified.",
+          "primaryEvidence": "https://www.lessonup.com/nl/lesson/iitnvsRJhPZmCZAFA",
+          "evidenceRead": "Directly read Lear mar Frysk module 1 lesson 4, the De pleister exercise and story, lines 345–423; explicit finger-wound and medicine-cabinet context.",
+          "limitations": "The example illustrates an adhesive medical plaster, rather than specifically a transdermal drug-delivery product. It supports the broad Russian lexical label; it does not certify product-specific terminology or pharmacological equivalence.",
+          "actualUsage": [
+            "app/js/intake-unit-display.js:UNIT_LABELS.ru and medication selector unit noun context",
+            "app/js/medications.js:edit_intakeUnit options and corresponding create selector"
+          ]
+        },
+        {
+          "unresolvedOrdinal": 38,
+          "code": "gd",
+          "key": "a5e49b2e7c253894",
+          "source": "таблетка",
+          "before": "clàr",
+          "after": "tablaid",
+          "verdict": "ACCEPT",
+          "criticalOrImportantFindings": [],
+          "reason": "Accept. The official NHS Gaelic leaflet explicitly discusses difficulty swallowing tablaidean and alternatives of capsules or liquid instead of tablaidean. That is direct medicinal-tablet usage and resolves the confection/computer homonym concern. The dictionary morphology identifies tablaid as the nominative singular matching the bare singular medication-unit label. No Critical or Important semantic defect identified.",
+          "primaryEvidence": "https://www.gov.scot/binaries/content/documents/govscot/publications/factsheet/2021/02/nhs-medicines-care-review-service-local-pharmacy/documents/gaelic-version-nhs-medicines-care-review-services-local-pharmacy/gaelic-version-nhs-medicines-care-review-services-local-pharmacy/govscot%3Adocument/gaelic-version-nhs-medicines-care-review-services-local-pharmacy.pdf",
+          "evidenceRead": "Directly read official Scottish Government/NHS Gaelic Medicines Care and Review PDF page index 3, lines 85–93. Independently read Wiktionary tablaid singular/plural declension, lines 118–138.",
+          "limitations": "Wiktionary is used only as secondary morphology corroboration; its explicit definition lists confection/computer senses. The independent NHS text, not that dictionary definition, establishes the pharmaceutical meaning. This remains AI lexical review.",
+          "actualUsage": [
+            "app/js/intake-unit-display.js:UNIT_LABELS.ru and medication selector unit noun context",
+            "app/js/medications.js:edit_intakeUnit options and corresponding create selector"
+          ]
+        },
+        {
+          "unresolvedOrdinal": 43,
+          "code": "gd",
+          "key": "f698bc440cabcde7",
+          "source": "Например: 500 мг / 1 таблетка / Vitamin D 2000 IU",
+          "before": "Mar eisimpleir: 500 mg / 1 clàr / bhiotamain D 2000 IU",
+          "after": "Mar eisimpleir: 500 mg / 1 tablaid / bhiotamain D 2000 IU",
+          "verdict": "ACCEPT",
+          "criticalOrImportantFindings": [],
+          "reason": "Accept. The exact replacement changes only clàr to the medically attested singular tablaid in the authored example. The example retains 500 mg, count 1, Vitamin D substance through localized bhiotamain D wording, and 2000 IU with the international-unit dimension. The unit noun is the same medicinal tablet supported by the official NHS swallowing/capsule/liquid contrast. Russian source usage is illustrative dose_hint text; it is not a patient-entered literal requiring forced Latin Vitamin D. No Critical or Important semantic defect identified.",
+          "primaryEvidence": "https://www.gov.scot/binaries/content/documents/govscot/publications/factsheet/2021/02/nhs-medicines-care-review-service-local-pharmacy/documents/gaelic-version-nhs-medicines-care-review-services-local-pharmacy/gaelic-version-nhs-medicines-care-review-services-local-pharmacy/govscot%3Adocument/gaelic-version-nhs-medicines-care-review-services-local-pharmacy.pdf",
+          "evidenceRead": "Directly read the same official NHS Gaelic medical-tablet passage and secondary singular morphology; compared complete Russian/before/after example strings and translations.js dose_hint.",
+          "limitations": "No clinical recommendation about the example is inferred. The review confirms lexical meaning and preservation of authored quantities/dimensions, not a vitamin dosage recommendation or human clinical approval.",
+          "actualUsage": [
+            "app/js/translations.js:Russian dose_hint example",
+            "Rendered dose example rather than unit inference alias or patient-entered literal"
+          ]
+        }
+      ],
+      "excludedScope": [
+        "Other catalog rows and prior seasia adjudication",
+        "Unapplied new compositional proposals",
+        "Technical integration and test reruns"
+      ]
+    },
+    "independent-last-eight-review.json": {
+      "scope": 8,
+      "reviewer": "independent AI peer reviewer; did not author the final eight compositions",
+      "humanClinicalApproval": false,
+      "nativeLanguageApproval": false,
+      "inputFile": "last-eight-final.json",
+      "inputSha256": "1374e060b53afdc3deec9b7d4075ca0834eee23006497dc7d57e804d7f60343f",
+      "reviewedAppliedValuesSha256": "7bfbd7e8ce5aad18483672d933fc9c5a84d385dfc79125c409a7022770caa68b",
+      "catalogSnapshotSha256": {
+        "app/locales/catalogs/fy.json": "32b4ea7ff98056883124c43cf653493cb56c2313c7d93582842adc5e9fa63f18",
+        "app/locales/catalogs/ha.json": "2505bfaed65a06afda4d0eef1f93c8c75501db8af7cba6cef62da7dba2a09c16",
+        "app/locales/catalogs/hmn.json": "19f734d1c604605a28a84b8cc466e8c07982c8a12a6e33b9bf6c27eebaca7e3d",
+        "app/locales/catalogs/ig.json": "9a0f4198f48343eafa8a8ecbebe358a1b92a31badbbca5f8aea83d0f1b111ca2",
+        "app/locales/catalogs/xh.json": "daf1ab4cb6519d016c97ea671846043732a7b5d889a26a040ed412d58505949c"
+      },
+      "overallVerdict": "ACCEPT_WITH_STATED_LIMITS",
+      "criticalOrImportantFindings": [],
+      "reviews": [
+        {
+          "unresolvedOrdinal": 23,
+          "code": "fy",
+          "key": "a27b022661a9d260",
+          "before": "suppository",
+          "after": "Fêst medisyn dat yn in lichemsiepening ynbrocht wurdt en dêr smelt of oplost (suppository)",
+          "source": "суппозиторий",
+          "verdict": "ACCEPT_WITH_STATED_LIMITS",
+          "reason": "Fêst medisyn specifies solid medicine; yn in lichemsiepening ynbrocht describes insertion into a body opening and smelt of oplost states melting/dissolving. Exact suppository remains explicit. This is a noun description of the broad medical form, not an instruction prescribing a particular route.",
+          "criticalOrImportantFindings": [],
+          "reviewedAfterSha256": "f6af215791004ab77b9dbc3f7f748fed32f03a7461ccfc6d8767b42408ed3ff5",
+          "humanClinicalApproval": false
+        },
+        {
+          "unresolvedOrdinal": 53,
+          "code": "ha",
+          "key": "a27b022661a9d260",
+          "before": "suppository",
+          "after": "Ƙwayar magani da ake sanyawa cikin ramin jiki don ta narke (suppository)",
+          "source": "суппозиторий",
+          "verdict": "ACCEPT_WITH_STATED_LIMITS",
+          "reason": "Ƙwayar magani supplies a solid medicine/piece; the relative clause describes placement into a body opening to melt/dissolve. Exact suppository disambiguates the form. The text introduces neither oral administration, rectal-only restriction, fixed quantity nor conversion.",
+          "criticalOrImportantFindings": [],
+          "reviewedAfterSha256": "c9c38ebbb13db3f27f84dc90ff691237a775146fc1a06f03afa716c2912cb4cf",
+          "humanClinicalApproval": false
+        },
+        {
+          "unresolvedOrdinal": 63,
+          "code": "hmn",
+          "key": "00a7ef4dfa879b3d",
+          "before": "ib",
+          "after": "unit (kev ntsuas)",
+          "source": "единица",
+          "verdict": "ACCEPT_WITH_STATED_LIMITS",
+          "reason": "Accept the explicitly bilingual technical notation unit (kev ntsuas), without claiming a native pharmaceutical noun. It retains generic unit and a measurement explanation; 3 unit (kev ntsuas) contains no embedded one, item/tablet assumption or equivalence to IU.",
+          "criticalOrImportantFindings": [],
+          "reviewedAfterSha256": "81e85f8476f2460fa90908b6641fd61fe2b70f5687041f044a4a62880e47041b",
+          "humanClinicalApproval": false
+        },
+        {
+          "unresolvedOrdinal": 66,
+          "code": "hmn",
+          "key": "142be59bb1e8e080",
+          "before": "ib",
+          "after": "Raj tshuaj kaw ruaj uas yuav tsum lov qhib (ampoule)",
+          "source": "ампула",
+          "verdict": "ACCEPT_WITH_STATED_LIMITS",
+          "reason": "Raj tshuaj identifies a medicine tube/container; kaw ruaj describes sealing and yuav tsum lov qhib gives the break-to-open distinction. Exact ampoule is retained, differentiating the separately selectable vial. No fixed volume, glass-only material or injection-only route is added.",
+          "criticalOrImportantFindings": [],
+          "reviewedAfterSha256": "adac639a472f001176f3f870b1b7782f095754f7961afd3ccc942da187924b6b",
+          "humanClinicalApproval": false
+        },
+        {
+          "unresolvedOrdinal": 67,
+          "code": "hmn",
+          "key": "14eaabc8eee9f90c",
+          "before": "ib",
+          "after": "unit (kev ntsuas)",
+          "source": "ед.",
+          "verdict": "ACCEPT_WITH_STATED_LIMITS",
+          "reason": "The source abbreviation denotes generic unit in content-unit choices. The full notation preserves this dimension: 2 unit (kev ntsuas). Its canonical unit token is not IU, and the label introduces no counting numeral or numerical conversion.",
+          "criticalOrImportantFindings": [],
+          "reviewedAfterSha256": "81e85f8476f2460fa90908b6641fd61fe2b70f5687041f044a4a62880e47041b",
+          "humanClinicalApproval": false
+        },
+        {
+          "unresolvedOrdinal": 96,
+          "code": "ig",
+          "key": "a27b022661a9d260",
+          "before": "ihe oriri",
+          "after": "Ọgwụ dị n’ụdị siri ike a na-etinye n’oghere dị n’ahụ ka ọ gbazee (suppository)",
+          "source": "суппозиторий",
+          "verdict": "ACCEPT_WITH_STATED_LIMITS",
+          "reason": "Dị n’ụdị siri ike explicitly identifies solid form, rather than merely strong medicine. N’oghere dị n’ahụ describes an opening in the body and ka ọ gbazee describes melting/dissolving. Exact suppository is retained; the original food meaning is removed without a single-route instruction.",
+          "criticalOrImportantFindings": [],
+          "reviewedAfterSha256": "9ad9a7de3f9d67a818b267629b04f750373907556e7361b5761486bce3e702cb",
+          "humanClinicalApproval": false
+        },
+        {
+          "unresolvedOrdinal": 113,
+          "code": "ig",
+          "key": "f97043d789e79243",
+          "before": "mgbochi",
+          "after": "Ihe nrapado nwere ọgwụ (patch)",
+          "source": "пластырь",
+          "verdict": "ACCEPT_WITH_STATED_LIMITS",
+          "reason": "Ihe nrapado names a physical adhesive item and nwere ọgwụ states medicinal content. Exact patch disambiguates the medical form from software, prevention or a barrier. No ingredient, release rate, dose or duration is invented.",
+          "criticalOrImportantFindings": [],
+          "reviewedAfterSha256": "8ae328f30f0ee45103449758218a18231773e6b3e5368d58ac5c2933125361af",
+          "humanClinicalApproval": false
+        },
+        {
+          "unresolvedOrdinal": 284,
+          "code": "xh",
+          "key": "f97043d789e79243",
+          "before": "isiqwenga",
+          "after": "Isiqwenga esincamathelayo esineyeza (patch)",
+          "source": "пластырь",
+          "verdict": "ACCEPT_WITH_STATED_LIMITS",
+          "reason": "Isiqwenga esincamathelayo describes an adhesive piece with appropriate class agreement; esineyeza explicitly identifies medicinal content. Exact patch avoids a software or packaging-piece reading. No dose, ingredient, release duration or administration instruction is added.",
+          "criticalOrImportantFindings": [],
+          "reviewedAfterSha256": "faec2b4209632138288268a506c2a61980a0e8d734e9a43aa475e949d5845530",
+          "humanClinicalApproval": false
+        }
+      ],
+      "actualUsageRead": [
+        {
+          "file": "app/js/intake-unit-display.js",
+          "detail": "Explicit enum wins over inference; catalog lookup translates its Russian source; medControlDoseLabel concatenates stored quantity with localized unit. Dashboard separates quantity and unit."
+        },
+        {
+          "file": "app/js/medications.js",
+          "detail": "Content unit maps generic unit to ед. and IU separately to МЕ. Administration options keep ampoule, vial, suppository, patch and generic unit distinct."
+        },
+        {
+          "file": "app/js/input-architecture-fix.js",
+          "detail": "Content and administration quantities/units remain separate stored fields and history columns. These strings are labels, not new values or enums."
+        }
+      ],
+      "independentEvidenceRead": [
+        {
+          "url": "https://www.cancer.gov/publications/dictionaries/cancer-terms/def/suppository",
+          "detail": "Directly read underlying solid medicine and body-opening insertion definition, for concept semantics only."
+        },
+        {
+          "url": "https://terminology.hl7.org/6.0.0/ValueSet-v3-SuppositoryDrugForm.html",
+          "detail": "Directly read published generic solid suppository form and its rectal/vaginal/urethral breadth."
+        },
+        {
+          "url": "https://terminology.hl7.org/6.0.0/ValueSet-v3-PatchDrugForm.html",
+          "detail": "Directly read published adhesive-backed medicinal delivery form; supports physical medicine-containing patch rather than software."
+        },
+        {
+          "url": "https://build.fhir.org/ig/hl7-eu/hl7.eu.terminology.common/CodeSystem-edqm.html",
+          "detail": "Directly read ampoule code30001000 sealed-container/break-opening definition. Page explicitly says CI build, not authorized publication; used for underlying concept, not Hmong validation."
+        },
+        {
+          "url": "https://renincorp.org/other-publications/handbooks/english-hmong-bilingual-sch.pdf",
+          "detail": "Directly read Lue Vang translator attribution and page index46 measurement entry kev ntsuas. Supports parenthetical explanation, not a native pharmaceutical-unit noun or generic-unit=IU claim."
+        }
+      ],
+      "testSourceReview": {
+        "file": "app/tests/modular3-semantic-last-eight.spec.js",
+        "sha256": "27b270961dd3b73b7aaf3e2db95345cca40599c7cbd8c9c5371aee65b9379af3",
+        "readOnly": true,
+        "testsRunByThisReviewer": 0,
+        "observedRunResult": null,
+        "coverageRead": "Eight cases select all eight source labels with intake quantity3 and content value2. Assertions inspect selected option, confirmation, saved enum/quantities, action quantity-plus-unit and dashboard separate fields. Each records an intake, cancels the synthetic medication, opens archive history, and checks full medical-state equality after relogin. Hmong checks reject leading ib and distinguish generic content-unit label from МЕ.",
+        "limits": "Source inspection is not a passing-run claim. Catalog-equality assertions do not validate linguistic correctness. The shared surface helper collects archive text and checks Russian fallback; it does not independently assert every archive unit label. Technical integration verification remains separate."
+      },
+      "limits": [
+        "Six descriptive phrases are AI compositions retaining exact international form names, not established native short pharmaceutical terms.",
+        "The two generic labels deliberately use bilingual technical notation, not the rejected numeral/counting phrase ib yam. No equivalence to IU is asserted.",
+        "The current Hmong international-unit label was independently read as IU and is distinct from unit (kev ntsuas).",
+        "No qualified native-language or human clinical approval is established. Acceptance is technical semantic closure under the stated descriptive/notation strategy.",
+        "Review is limited to these eight identities; no broader catalog or data-integrity certification is asserted.",
+        "No app edits or tests were performed by this reviewer. Only this review JSON is written."
+      ]
+    }
+  }
+}

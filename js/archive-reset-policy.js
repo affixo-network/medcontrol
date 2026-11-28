@@ -89,6 +89,15 @@ window.medcontrolScriptReady = (async function(){
   function isUnboundProtectedCycle(){
     if(!window.medcontrolProtectedInterface||window.medcontrolSupabase||window.medcontrolSupabaseUser||
       getState()?.settings?.localCycleOrigin!=='protected-local-v1')return false;
+    // The encrypted marker travels in supported exports. Only a receipt created
+    // in this browser for the actual enrolled credential proves local creation.
+    // Imports enroll a new random salt and never import this nonmedical receipt.
+    try{
+      const credential=JSON.parse(localStorage.getItem('medcontrol_modular3_local_credential_v1')||'null');
+      const receipt=JSON.parse(localStorage.getItem('medcontrol_modular3_local_cycle_origin_v1')||'null');
+      if(credential?.version!==1||!/^([0-9a-f]{32})$/.test(credential.salt||'')||
+        receipt?.version!==1||receipt.credentialSalt!==credential.salt)return false;
+    }catch(_){return false;}
     for(let i=0;i<localStorage.length;i++){
       const key=localStorage.key(i);
       if(key&&(/^sb-.*-auth-token(?:\..*)?$/.test(key)||key.startsWith('medcontrol_modular3_preserved_before_import_v1/')||key==='affixo_medcontrol_standard_v3'||
