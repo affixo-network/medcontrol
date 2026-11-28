@@ -705,6 +705,88 @@
         "Review is limited to these eight identities; no broader catalog or data-integrity certification is asserted.",
         "No app edits or tests were performed by this reviewer. Only this review JSON is written."
       ]
+    },
+    "independent-ci-clock-review.json": {
+      "reviewer": "fresh AI context; independent CI clock fixture follow-up review",
+      "humanClinicalApproval": false,
+      "scope": {
+        "change": "A fixed browser clock in the existing native-dialog browser test, and exact spec-path registration in the Transfer workflow push filter.",
+        "files": [
+          "app/tests/modular3-entry-system-dialogs.spec.js",
+          "app/.github/workflows/modular3-transfer-e2e.yml"
+        ],
+        "baselineSpec": "/workspace/work/medcontrol-functional-p1/app/tests/modular3-entry-system-dialogs.spec.js",
+        "excluded": "No repeat product/origin review, catalog language adjudication or full639/61k review. No test executions or remote workflow cancellation/dispatch attempts by this reviewer."
+      },
+      "conclusion": "No actionable Critical or Important finding. The test-only clock fixes a demonstrated runner-calendar dependency without changing assertions or product behavior, and the exact Transfer push path registers the follow-up for both mandatory browser workflows.",
+      "actionableCritical": [],
+      "actionableImportant": [],
+      "assessment": [
+        {
+          "topic": "Established root cause",
+          "evidence": "system-diag-red.log directly reports browser now2026-11-28T20:43:27.060Z with archived:true/completed:true, followed by root locator wait for openEditMedication(synthetic-system). Seed course dates are Nov26–27.",
+          "finding": "The wall clock legitimately places that fixture after course completion; the app archives it and removes the active-edit control. The finally close error masked the original wait. This is a time-dependent test precondition defect, not evidence that archive lifecycle should change."
+        },
+        {
+          "topic": "Minimal unchanged assertions",
+          "evidence": "Compared full current spec text with immutable baseline; removing exactly the two added comment/clock lines restores byte-identical original text.",
+          "finding": "No expectation removed, selector weakened, timeout increased, dialog dismissed differently or fault injection skipped. Native warning content, opaque name preservation and encrypted pair-equality assertions are preserved."
+        },
+        {
+          "topic": "Clock placement and fixture date",
+          "evidence": "setFixedTime(new Date(2026-11-26T08:00:00Z)) is called inside try before the first page.goto.",
+          "finding": "Browser Date is deterministic before initialization, lifecycle evaluation and reload. The synthetic course remains within its active calendar range on the tested setup, so its edit/cancel controls are available. setFixedTime does not require weakening application lifecycle behavior."
+        },
+        {
+          "topic": "Synthetic timestamp limitation",
+          "evidence": "Existing seed keeps plannedAt2026-11-26T13:00:00.000Z and actualAt13:01Z while frozen now is08Z; no timestamp values were edited.",
+          "finding": "That preseeded taken record lies later than frozen now. This suite uses opaque synthetic states to test selected-language dialogs and pair preservation, and explicitly forces the closed-correction branch. The96 passes do not establish real-time intake chronology or correction-window validity. Chronology validation belongs to the separate real UI flows; no new chronology claim is made."
+        },
+        {
+          "topic": "Both mandatory workflow triggers",
+          "evidence": "Transfer workflow adds tests/modular3-entry-system-dialogs.spec.js at push paths line7. Main Browser E2E already includes tests/modular3-entry*.spec.js. Both browser configurations include this spec in testMatch.",
+          "finding": "A commit modifying the fixture now matches both push filters; Transfer no longer relies on an unrelated product/config change to trigger verification. No workflow authority or product change was introduced by that exact path addition."
+        },
+        {
+          "topic": "Preserved product/reviews",
+          "evidence": "Current archive-reset-policy.js and modular3-protected-workspace.js hashes equal the completed independent origin review. Existing review reports were not edited.",
+          "finding": "This follow-up does not reopen the origin fix or catalog meaning review, and its passing tests are not native clinical approval."
+        }
+      ],
+      "savedRuntimeEvidence": {
+        "file": "system-final-results.json",
+        "stats": {
+          "startTime": "2026-11-28T20:45:47.711Z",
+          "duration": 173852.495,
+          "expected": 96,
+          "skipped": 0,
+          "unexpected": 0,
+          "flaky": 0
+        },
+        "errors": [],
+        "log": "system-dialog-clock-green.log",
+        "logSummary": "96 passed(2.9m). Evidence read after completion; reviewer did not rerun tests.",
+        "coverageLimit": "The supplied run covers96 selected-language template variants. It is not a fresh run of every other suite or a claim that hosted CI already passed the follow-up SHA."
+      },
+      "reviewedFileSha256": {
+        "app/tests/modular3-entry-system-dialogs.spec.js": "b6c0925bb9e7b92691db24175071a43f5ad24da9d7eb7941e50d3fc5b683a08b",
+        "app/.github/workflows/modular3-transfer-e2e.yml": "9c412184f6c136ef3e31892ac78b6d72175ea9c39d2632009b9ae68cd1d0d75a",
+        "app/.github/workflows/modular3-browser-e2e.yml": "648254963c541ae76fd69962c4014272040fc0fe5d605aea7d7151964ec91cf4",
+        "app/playwright.modular3.config.cjs": "d3110cf86b3d53aa68972e727b2337b876d3073383809d3df04dc63da9fc9baf",
+        "app/playwright.modular3-transfer.config.cjs": "5ceb5f5425105dbc34cc29e8e2c8436c612a1c3dfa17fede5392a3b25ba0fddc",
+        "system-diag-red.log": "f050dd456c7fd3e68eac84d7565ca62eeb7d6ff61eeb662e909d6af4283b0267",
+        "system-dialog-clock-green.log": "22b8979bc19bb1508efa8ab4dfd4764f8981fca61d99f6dc852d10982207bf5b",
+        "system-final-results.json": "860f6b8406e4960ef29e1c08be8029906fa488a2e37096c1a3006508a08a614e"
+      },
+      "unchangedProductSha256": {
+        "js/archive-reset-policy.js": "1c076b9b059b2f3f8c6c63666934a8e029a667a2fc6d9999f76adc08c859be24",
+        "js/modular3-protected-workspace.js": "17186cc0f4bf4a036c23fa35f79beb73f259fe7aa9650285bde71166b858ebc5"
+      },
+      "validationLimitations": [
+        "Review relies on actual inspected fixture source, final trigger registration and saved complete results; no retesting.",
+        "CI token/cancellation limitations were not bypassed and no remote mutation was attempted.",
+        "All previous medical-language and clinical-approval limitations remain; AI technical review is not human medical sign-off."
+      ]
     }
   }
 }

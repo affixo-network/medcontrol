@@ -9,6 +9,8 @@ for(const {code} of registry.filter(x=>!selected||selected.includes(x.code)))tes
  const text=s=>messages[SRC[s]];const dialogs=[];let confirmations=0;
  page.on('dialog',async d=>{dialogs.push({kind:d.type(),message:d.message()});if(d.type()==='confirm'&&++confirmations<3)await d.accept();else await d.dismiss();});
  try{
+  // The synthetic Nov26-27 course must stay active regardless of the runner calendar.
+  await page.clock.setFixedTime(new Date('2026-11-26T08:00:00Z'));
   await page.goto(BASE+'/modular3-protected.html');await page.waitForFunction(()=>window.medcontrolProtectedWorkspaceReady===true);
   await page.evaluate(async({PASS,code})=>{await MedControlModular3ProtectedSession.initialize({settings:{timezone:'Asia/Yerevan',interfaceLanguage:code,languageChoiceConfirmed:true,languageConfirmationVersion:1,infoDismissed:true},medications:[{id:'synthetic-system',name:'Принято TEST-OPAQUE',manufacturer:'Synthetic only',details:'Synthetic only',contentValue:'1',contentUnit:'mg',intakeQuantity:'1',intakeUnit:'tablet',active:true,scheduleType:'daily',times:['12:00','13:00'],startDate:'2026-11-26',endDate:'2026-11-27',rowHistory:[]}],intakeLogs:[{id:'synthetic-log',medicationId:'synthetic-system',plannedAt:'2026-11-26T13:00:00.000Z',actualAt:'2026-11-26T13:01:00.000Z',action:'taken'}],intakeCorrections:[],archiveHistory:[],archivedCourses:[],timeHistory:[]},PASS);await MedControlModular3ProtectedSession.lock();},{PASS,code});
   await page.reload();await page.locator('#password').fill(PASS);await page.locator('#unlock').click();await expect(page).toHaveURL(BASE+'/input.html');await expect(page.locator('.topbar')).toBeVisible();

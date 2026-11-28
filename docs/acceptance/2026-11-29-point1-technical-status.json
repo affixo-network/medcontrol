@@ -25,11 +25,12 @@
     "structuralCatalogEntries": "95x639",
     "russianReferenceIdentityPositions": 639,
     "publicLanguageRegistry": 96,
-    "protectedSourceFilesUnchanged": 361,
+    "protectedSourceFilesUnchanged": 360,
     "module2BaselineFilesUnchanged": 6,
     "existingNodeFilesPassed": 20,
     "registeredBrowserTests": 1115,
-    "validationEnvironment": "Local HTTP, system Chromium via Playwright1.58.2; separate synthetic profiles and records only. Required branch CI remains attached to the published commit checks."
+    "validationEnvironment": "Local HTTP, system Chromium via Playwright1.58.2; separate synthetic profiles and records only. Required branch CI remains attached to the published commit checks.",
+    "systemDialogFixtureRegressionPass": 96
   },
   "independentTechnicalReview": {
     "criticalOpen": 0,
@@ -41,5 +42,13 @@
   "draftPreservation": "Generation manual-only; import preparation manual-only, repository-read permission, no push credentials or git push, artifact candidate only. No external translation jobs invoked by this publication.",
   "commercialAcceptanceGate": "Qualified independent clinical/native-language/in-context signoffs must be documented for96languages; AI review and successful runtime tests do not replace them. Commercial point2 has not started.",
   "spending": "No paid resources, API credits or services purchased. Public-repository standard Linux CI only.",
-  "prohibitedResources": "No Production, Staging, Supabase, Microsoft resources or real medical records modified/accessed."
+  "prohibitedResources": "No Production, Staging, Supabase, Microsoft resources or real medical records modified/accessed.",
+  "ciFixtureFollowup": {
+    "initialPublishedCommit": "9bb5b99a09fb0e176429d01dff5764b4de2ae87f",
+    "cause": "Native-dialog test seeded a Nov26–27 synthetic course but used the runner calendar; onNov28 the application correctly archived it and the test waited for an active-course edit button.",
+    "minimalChange": "Freeze browser Date toNov26 before loading the synthetic fixture; all assertions and fault injections remain unchanged.",
+    "regression": "96/96 selected-language native-dialog scenarios passed, zero skipped/flaky.",
+    "runtimeOrCatalogChanges": false,
+    "whyMandatoryCiRunsAgain": "Both required browser workflows must validate the corrected fixture on the final SHA; unchanged standalone loader/catalog/audit inputs are retained with proof."
+  }
 }

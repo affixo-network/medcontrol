@@ -4,6 +4,7 @@ on:
     branches:
       - modular-3.000
     paths:
+      - 'tests/modular3-entry-system-dialogs.spec.js'
       - 'tests/modular3-semantic-last-eight.spec.js'
       - 'js/archive-reset-policy.js'
       - 'tests/modular3-local-origin-provenance.spec.js'
