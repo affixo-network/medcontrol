@@ -151,9 +151,13 @@ async function testMainApp() {
 async function testDeviceSync() {
   const calls = [];
   let userId = 'owner';
+  let failId;
   const mock = {
     auth: { getSession: async () => ({ data: { session: { user: { id: userId } } } }) },
-    rpc: async (name, payload) => { calls.push({ name, payload }); return {}; },
+    rpc: async (name, payload) => {
+      calls.push({ name, payload });
+      return payload.target_legacy_event_id === failId ? { error: new Error('Transient outage') } : {};
+    },
     from: () => {
       const query = {
         select: () => query,
@@ -164,7 +168,7 @@ async function testDeviceSync() {
     }
   };
   const window = { supabase: { createClient: () => mock } };
-  vm.runInNewContext(read('js/supabase-live-bridge.js'), { window, console });
+  vm.runInNewContext(read('js/supabase-live-bridge.js'), { window, console: { error() {} } });
   const bridge = window.MedControlSupabaseBridge;
   bridge.boot('owner', 'test-patient');
   const unchangedLog = { id: 'older', medicationId: medication.id, plannedAt, actualAt, action: 'taken' };
@@ -174,9 +178,21 @@ async function testDeviceSync() {
   assert.deepEqual(calls.map(call => call.name), ['mc_upsert_intake_event']);
   assert.equal(calls[0].payload.target_legacy_event_id, 'newer');
 
+  const failedLog = { ...unchangedLog, id: 'queued-during-outage' };
+  const nextLog = { ...unchangedLog, id: 'next-save' };
+  const afterFirstSave = { ...previous, intakeLogs: [unchangedLog, newLog] };
+  const afterFailedSave = { ...previous, intakeLogs: [...afterFirstSave.intakeLogs, failedLog] };
+  failId = failedLog.id;
+  assert.equal(await bridge.queue(afterFailedSave, afterFirstSave), false);
+  failId = undefined;
+  assert.equal(await bridge.queue({ ...previous, intakeLogs: [...afterFailedSave.intakeLogs, nextLog] }, afterFailedSave), true);
+  assert.deepEqual(calls.map(call => call.payload.target_legacy_event_id), [
+    'newer', 'queued-during-outage', 'queued-during-outage', 'next-save'
+  ]);
+
   userId = 'different-account';
   assert.equal(await bridge.queue({ ...previous, intakeLogs: [unchangedLog, newLog] }, previous), false);
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 4);
 }
 
 Promise.all([testPages(), testMainApp(), testDeviceSync()])

@@ -51,7 +51,11 @@ async function finishMagicLinkIfPresent() {
   const hasTokens = href.includes("access_token=") || href.includes("refresh_token=") || href.includes("code=");
   if (!hasTokens) return false;
   const { data, error } = await supabase.auth.getSession();
-  showDebug({ source: "finishMagicLinkIfPresent", data, error });
+  showDebug({
+    source: "finishMagicLinkIfPresent",
+    sessionPresent: Boolean(data?.session),
+    error: error?.code || null
+  });
   if (error) {
     statusEl.textContent = error.message;
     return false;
@@ -80,11 +84,11 @@ document.getElementById("send").onclick = async () => {
   }
   statusEl.textContent = "Sending magic link…";
   const redirectTo = loginUrl;
-  const { data, error } = await supabase.auth.signInWithOtp({
+  const { error } = await supabase.auth.signInWithOtp({
     email,
     options: { emailRedirectTo: redirectTo }
   });
-  showDebug({ source: "signInWithOtp", redirectTo, data, error });
+  showDebug({ source: "signInWithOtp", sent: !error, error: error?.code || null });
   if (error) {
     statusEl.textContent = error.message;
     return;
