@@ -1,8 +1,9 @@
 function addOrReplaceLog(medicationId, plannedAt, action, actualAt) {
   const state = getState();
+  const existing = getLogForSchedule(medicationId, plannedAt);
   state.intakeLogs = state.intakeLogs.filter(log => !(log.medicationId === medicationId && log.plannedAt === plannedAt));
   state.intakeLogs.push({
-    id: uid(),
+    id: existing?.id || uid(),
     medicationId,
     plannedAt,
     actualAt,

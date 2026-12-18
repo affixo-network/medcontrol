@@ -25,7 +25,7 @@
     button { padding:8px 12px; cursor:pointer; }
     input, select { padding:8px 10px; }
     a.btn { text-decoration:none; color:inherit; border:1px solid #ddd; border-radius:8px; padding:8px 12px; display:inline-block; }
-    #new-patient[hidden] { display: none; }
+    #new-patient[hidden], #team-invite-form[hidden] { display: none; }
     .danger { color:#b00020; }
     .history-item { border-bottom:1px solid #eee; padding:10px 0; }
     .history-item:last-child { border-bottom:none; }
@@ -61,6 +61,11 @@
       <section class="card">
         <h2 id="t_people">People</h2>
         <p id="selected" class="muted">Selected patient: (none)</p>
+        <section id="my-invitations" hidden>
+          <h3 id="my-invitations-title">Invitations</h3>
+          <p id="invitation-error" class="danger" role="status"></p>
+          <ul id="invitations-list"></ul>
+        </section>
         <ul id="patients" class="patients" style="padding:0;margin:0;"></ul>
         <form id="new-patient" class="inline" hidden>
           <label id="patient-name-label" for="patient-name">Patient name</label>
@@ -103,8 +108,8 @@
       <section class="card" id="team-box" style="display:none;">
         <h2 id="t_team">Team</h2>
         <p id="team-note" class="muted">Team mode is active. Multiple people can participate in monitoring.</p>
-        <div class="inline">
-          <input id="team-email" placeholder="Team member email" />
+        <div id="team-invite-form" class="inline">
+          <input id="team-email" type="email" placeholder="Team member email" />
           <button id="add-team-member">Add Team Member</button>
         </div>
         <p id="team-email-status" class="small muted"></p>
@@ -147,12 +152,22 @@ const I18N = {
   ja: { lang_native:"日本語" }
 };
 Object.assign(I18N.en, {
+  invitations: "Invitations",
+  accept_invitation: "Accept",
+  invitation_error: "Could not load or accept invitations. Reload the page to retry.",
+  invite_created: "Invitation saved. Ask the recipient to sign in to MedControl with this email and accept it in the app.",
+  invite_to_team: "Invite a caregiver to monitor this patient.",
   patient_name: "Patient name",
   create_patient: "Create patient",
   patient_create_error: "Could not create patient: ",
   patient_created_reload: "Patient created. Reload the page to open the record."
 });
 Object.assign(I18N.ru, {
+  invitations: "Приглашения",
+  accept_invitation: "Принять",
+  invitation_error: "Не удалось загрузить или принять приглашения. Обновите страницу и повторите попытку.",
+  invite_created: "Приглашение сохранено. Попросите получателя войти в МедКонтроль с этим адресом и принять приглашение в приложении.",
+  invite_to_team: "Пригласите помощника для совместного наблюдения.",
   patient_name: "Имя пациента",
   create_patient: "Создать карточку пациента",
   patient_create_error: "Не удалось создать карточку пациента: ",
@@ -372,6 +387,7 @@ function applyTexts() {
   document.getElementById("tzText").textContent = t("timezone");
   document.getElementById("localTimeText").textContent = t("local_time");
   document.getElementById("t_people").textContent = t("people");
+  document.getElementById("my-invitations-title").textContent = t("invitations");
   document.getElementById("patient-name-label").textContent = t("patient_name");
   createPatientButton.textContent = t("create_patient");
   document.getElementById("t_meds").textContent = t("meds");
@@ -392,7 +408,10 @@ function applyTexts() {
   if (!selectedPatientId) selectedEl.textContent = t("selected_none");
 }
 function updateModeUI(mode) {
-  teamBoxEl.style.display = mode === "team" ? "block" : "none";
+  const canInvite = ["owner", "admin"].includes(selectedRole);
+  teamBoxEl.style.display = mode === "team" || canInvite ? "block" : "none";
+  document.getElementById("team-invite-form").hidden = !canInvite;
+  teamNoteEl.textContent = t(mode === "team" ? "team_note" : "invite_to_team");
 }
 
 async function renderSelectedHeader() {
@@ -635,10 +654,10 @@ async function loadTeamMembers() {
 addTeamMemberBtn.onclick = async () => {
   if (!selectedPatientId) { teamEmailStatusEl.textContent=t("select_patient_first"); return; }
   if (!['owner','admin'].includes(selectedRole)) { teamEmailStatusEl.textContent='Only owner/admin can invite members'; return; }
-  const email=String(teamEmailEl.value||"").trim().toLowerCase(); if(!email){teamEmailStatusEl.textContent=t("enter_team_email");return;}
+  const email=String(teamEmailEl.value||"").trim().toLowerCase(); if(!email || !teamEmailEl.checkValidity()){teamEmailStatusEl.textContent=t("enter_team_email");return;}
   const { error } = await supabase.from("patient_memberships").insert({patient_id:selectedPatientId,user_id:null,role:'caregiver',status:'invited',invited_email:email,invited_by:currentUserId});
   if(error){teamEmailStatusEl.textContent=t("invite_save_error")+error.message;return;}
-  teamEmailEl.value=""; teamEmailStatusEl.textContent=t("team_added"); await loadTeamMembers();
+  teamEmailEl.value=""; teamEmailStatusEl.textContent=t("invite_created"); await loadTeamMembers();
 };
 
 document.getElementById("addMed").onclick = async () => {
@@ -673,6 +692,44 @@ document.getElementById("logout").onclick = async () => {
   await supabase.auth.signOut();
   window.location.replace("./auth-login.html");
 };
+async function loadMyInvitations() {
+  const section = document.getElementById("my-invitations");
+  const list = document.getElementById("invitations-list");
+  const message = document.getElementById("invitation-error");
+  const { data, error } = await supabase.rpc("list_my_patient_invitations");
+  list.replaceChildren();
+  message.textContent = error ? t("invitation_error") : "";
+  section.hidden = !error && !data?.length;
+  if (error) return;
+  for (const invitation of data || []) {
+    const row = document.createElement("li");
+    const button = document.createElement("button");
+    row.textContent = invitation.patient_name + " ";
+    button.textContent = t("accept_invitation");
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        const { data: patientId, error: acceptError } = await supabase.rpc("accept_patient_invitation", {
+          target_invitation_id: invitation.invitation_id
+        });
+        if (acceptError) throw acceptError;
+        cachedPatients = await fetchPatients();
+        await renderPatientsList(cachedPatients);
+        newPatientForm.hidden = cachedPatients.length > 0;
+        const patient = cachedPatients.find(item => item.id === patientId);
+        if (patient) await selectPatient(patient.id, patient.display_name, patient.timezone);
+        await loadMyInvitations();
+      } catch {
+        message.textContent = t("invitation_error");
+      } finally {
+        button.disabled = false;
+      }
+    };
+    row.appendChild(button);
+    list.appendChild(row);
+  }
+}
+
 uiLangEl.onchange = null;
 async function init() {
   try {
@@ -687,6 +744,7 @@ async function init() {
       const p = cachedPatients[0];
       await selectPatient(p.id, p.display_name, p.timezone || "UTC");
     }
+    await loadMyInvitations();
   } catch (e) {
     statusEl.textContent = t("init_error") + (e?.message || String(e));
   }

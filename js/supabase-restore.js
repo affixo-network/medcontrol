@@ -1,20 +1,91 @@
-(function(){
-'use strict';
-const K='affixo_medcontrol_standard_v3';
-const clone=v=>JSON.parse(JSON.stringify(v));
-function normalizeMedication(row,index){const d=clone(row.data||{});d.id=d.id||row.legacy_local_id;d.order=Number(d.order)||index+1;d.cancelled=!!row.cancelled;d.active=d.active!==false;d.times=Array.isArray(d.times)?d.times:[];d.intakeQuantity=d.intakeQuantity??d.doseQuantity??'';d.intakeUnit=d.intakeUnit||d.doseUnit||'';return d}
-async function restore(){try{const b=window.MedControlSupabaseBridge;if(!b||!b.client)return false;const c=b.client(),{data:s,error:se}=await c.auth.getSession();if(se)throw se;if(!s?.session){location.replace('auth.html');return false}const local=getState(),tz=local?.settings?.timezone||Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';const {data:p,error:pe}=await c.rpc('mc_get_or_create_patient',{patient_timezone:tz});if(pe)throw pe;const [{data:m,error:me},{data:i,error:ie}]=await Promise.all([c.from('mc_medications').select('id,legacy_local_id,data,cancelled,created_at').eq('patient_id',p).order('created_at'),c.from('mc_intake_events').select('legacy_event_id,event_type,planned_at,actual_at,status,metadata,medication_id,created_at').eq('patient_id',p).order('created_at')]);if(me)throw me;if(ie)throw ie;const meds=m||[],logs=i||[];const map=new Map(meds.map(r=>[r.id,r.legacy_local_id]));const next=clone(local);next.medications=meds.map(normalizeMedication);next.intakeLogs=logs.map(r=>{const x=clone(r.metadata||{});x.id=x.id||r.legacy_event_id;x.medicationId=x.medicationId||map.get(r.medication_id);x.plannedAt=x.plannedAt||r.planned_at;x.actualAt=x.actualAt||r.actual_at;x.action=x.action||r.event_type;x.status=x.status||r.status;return x});localStorage.setItem(K,JSON.stringify(next));return true}catch(e){console.error('MedControl restore failed:',e);return false}}
-async function start(view) {
-  if (!await restore()) {
-    const root = document.getElementById('app');
-    const message = document.createElement('p');
-    message.setAttribute('role', 'alert');
-    message.textContent = 'Не удалось загрузить данные. Обновите страницу, чтобы повторить попытку. / Could not load data. Reload the page to retry.';
-    root.replaceChildren(message);
-    return;
+(function () {
+  'use strict';
+
+  function normalizeMedication(row, index) {
+    const data = { ...row.data };
+    data.id = row.legacy_local_id;
+    data.order = Number(data.order) || index + 1;
+    data.cancelled = Boolean(row.cancelled);
+    data.active = data.active !== false;
+    data.times = Array.isArray(data.times) ? data.times : [];
+    data.intakeQuantity = data.intakeQuantity ?? data.doseQuantity ?? '';
+    data.intakeUnit = data.intakeUnit || data.doseUnit || '';
+    return data;
   }
-  await window.MedControlSupabaseBridge.boot();
-  mount(view);
-}
-window.MedControlSupabaseRestore = { start };
+
+  function normalizeIntake(rows, medicationIds) {
+    const bySlot = new Map();
+    // Older clients created a separate row when correcting an existing slot.
+    for (const row of rows) {
+      const medicationId = medicationIds.get(row.medication_id);
+      if (!medicationId) continue;
+      const plannedAt = new Date(row.planned_at).toISOString();
+      bySlot.set(JSON.stringify([medicationId, plannedAt]), {
+        ...row.metadata,
+        id: row.legacy_event_id,
+        medicationId,
+        plannedAt,
+        actualAt: row.actual_at ? new Date(row.actual_at).toISOString() : row.metadata?.actualAt,
+        action: row.event_type,
+        status: row.status
+      });
+    }
+    return [...bySlot.values()];
+  }
+
+  async function restore(bridge) {
+    const client = bridge.client();
+    const { data, error } = await client.auth.getSession();
+    if (error) throw error;
+    const userId = data?.session?.user?.id;
+    if (!userId) {
+      location.replace('auth.html');
+      return false;
+    }
+
+    const local = getState();
+    const timezone = local.settings.timezone || 'UTC';
+    const { data: patientId, error: patientError } = await client.rpc('mc_get_or_create_patient', {
+      patient_timezone: timezone
+    });
+    if (patientError) throw patientError;
+
+    const [medications, intake] = await Promise.all([
+      client.from('mc_medications').select('id,legacy_local_id,data,cancelled,created_at')
+        .eq('patient_id', patientId).order('created_at'),
+      client.from('mc_intake_events').select('legacy_event_id,event_type,planned_at,actual_at,status,metadata,medication_id,created_at')
+        .eq('patient_id', patientId).order('created_at')
+    ]);
+    if (medications.error) throw medications.error;
+    if (intake.error) throw intake.error;
+    const { data: active, error: sessionError } = await client.auth.getSession();
+    if (sessionError) throw sessionError;
+    if (active?.session?.user?.id !== userId) throw new Error('Session changed while loading.');
+
+    const medicationRows = medications.data || [];
+    const medicationIds = new Map(medicationRows.map(row => [row.id, row.legacy_local_id]));
+    const next = {
+      ...local,
+      medications: medicationRows.map(normalizeMedication),
+      intakeLogs: normalizeIntake(intake.data || [], medicationIds)
+    };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    bridge.boot(userId, patientId);
+    return true;
+  }
+
+  async function start(view) {
+    try {
+      if (await restore(window.MedControlSupabaseBridge)) mount(view);
+    } catch (error) {
+      const root = document.getElementById('app');
+      const message = document.createElement('p');
+      message.setAttribute('role', 'alert');
+      message.textContent = 'Не удалось загрузить данные. Обновите страницу, чтобы повторить попытку. / Could not load data. Reload the page to retry.';
+      root.replaceChildren(message);
+      console.error('MedControl restore failed:', error);
+    }
+  }
+
+  window.MedControlSupabaseRestore = { start };
 })();

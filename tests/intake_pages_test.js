@@ -91,6 +91,7 @@ async function testPages() {
   action.context.MedControlSupabaseBridge.queue = state => { saved = state; };
   action.context.applyCorrection(medication.id, plannedAt);
   assert.equal(saved.intakeLogs[0].actualAt, actualAt);
+  assert.equal(saved.intakeLogs[0].id, "test-event");
 
   for (const page of ['dashboard.html', 'action.html', 'input.html']) {
     const failure = loadPage(page, { restoreError: true });
@@ -147,7 +148,38 @@ async function testMainApp() {
   assert.equal(run('selectedPatientId'), 'test-patient');
 }
 
-Promise.all([testPages(), testMainApp()])
+async function testDeviceSync() {
+  const calls = [];
+  let userId = 'owner';
+  const mock = {
+    auth: { getSession: async () => ({ data: { session: { user: { id: userId } } } }) },
+    rpc: async (name, payload) => { calls.push({ name, payload }); return {}; },
+    from: () => {
+      const query = {
+        select: () => query,
+        eq: () => query,
+        maybeSingle: async () => ({ data: { id: 'remote-med' } })
+      };
+      return query;
+    }
+  };
+  const window = { supabase: { createClient: () => mock } };
+  vm.runInNewContext(read('js/supabase-live-bridge.js'), { window, console });
+  const bridge = window.MedControlSupabaseBridge;
+  bridge.boot('owner', 'test-patient');
+  const unchangedLog = { id: 'older', medicationId: medication.id, plannedAt, actualAt, action: 'taken' };
+  const newLog = { ...unchangedLog, id: 'newer' };
+  const previous = { medications: [medication], intakeLogs: [unchangedLog] };
+  assert.equal(await bridge.queue({ ...previous, intakeLogs: [unchangedLog, newLog] }, previous), true);
+  assert.deepEqual(calls.map(call => call.name), ['mc_upsert_intake_event']);
+  assert.equal(calls[0].payload.target_legacy_event_id, 'newer');
+
+  userId = 'different-account';
+  assert.equal(await bridge.queue({ ...previous, intakeLogs: [unchangedLog, newLog] }, previous), false);
+  assert.equal(calls.length, 1);
+}
+
+Promise.all([testPages(), testMainApp(), testDeviceSync()])
   .then(() => console.log('intake_pages_test: PASS'))
   .catch(error => {
     console.error(error);
