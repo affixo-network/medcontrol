@@ -25,6 +25,7 @@
     button { padding:8px 12px; cursor:pointer; }
     input, select { padding:8px 10px; }
     a.btn { text-decoration:none; color:inherit; border:1px solid #ddd; border-radius:8px; padding:8px 12px; display:inline-block; }
+    #new-patient[hidden], #team-invite-form[hidden] { display: none; }
     .danger { color:#b00020; }
     .history-item { border-bottom:1px solid #eee; padding:10px 0; }
     .history-item:last-child { border-bottom:none; }
@@ -60,7 +61,17 @@
       <section class="card">
         <h2 id="t_people">People</h2>
         <p id="selected" class="muted">Selected patient: (none)</p>
+        <section id="my-invitations" hidden>
+          <h3 id="my-invitations-title">Invitations</h3>
+          <p id="invitation-error" class="danger" role="status"></p>
+          <ul id="invitations-list"></ul>
+        </section>
         <ul id="patients" class="patients" style="padding:0;margin:0;"></ul>
+        <form id="new-patient" class="inline" hidden>
+          <label id="patient-name-label" for="patient-name">Patient name</label>
+          <input id="patient-name" type="text" required />
+          <button id="create-patient" type="submit">Create patient</button>
+        </form>
         <pre id="err" class="danger" style="white-space:pre-wrap;"></pre>
       </section>
 
@@ -97,8 +108,8 @@
       <section class="card" id="team-box" style="display:none;">
         <h2 id="t_team">Team</h2>
         <p id="team-note" class="muted">Team mode is active. Multiple people can participate in monitoring.</p>
-        <div class="inline">
-          <input id="team-email" placeholder="Team member email" />
+        <div id="team-invite-form" class="inline">
+          <input id="team-email" type="email" placeholder="Team member email" />
           <button id="add-team-member">Add Team Member</button>
         </div>
         <p id="team-email-status" class="small muted"></p>
@@ -140,6 +151,29 @@ const I18N = {
   zh: { lang_native:"中文" },
   ja: { lang_native:"日本語" }
 };
+Object.assign(I18N.en, {
+  invitations: "Invitations",
+  accept_invitation: "Accept",
+  invitation_error: "Could not load or accept invitations. Reload the page to retry.",
+  invite_created: "Invitation saved. Ask the recipient to sign in to MedControl with this email and accept it in the app.",
+  invite_to_team: "Invite a caregiver to monitor this patient.",
+  patient_name: "Patient name",
+  create_patient: "Create patient",
+  patient_create_error: "Could not create patient: ",
+  patient_created_reload: "Patient created. Reload the page to open the record."
+});
+Object.assign(I18N.ru, {
+  invitations: "Приглашения",
+  accept_invitation: "Принять",
+  invitation_error: "Не удалось загрузить или принять приглашения. Обновите страницу и повторите попытку.",
+  invite_created: "Приглашение сохранено. Попросите получателя войти в МедКонтроль с этим адресом и принять приглашение в приложении.",
+  invite_to_team: "Пригласите помощника для совместного наблюдения.",
+  patient_name: "Имя пациента",
+  create_patient: "Создать карточку пациента",
+  patient_create_error: "Не удалось создать карточку пациента: ",
+  patient_created_reload: "Карточка создана. Обновите страницу, чтобы её открыть."
+});
+
 ["de","fr","ar","zh","ja"].forEach((k) => {
   Object.keys(I18N.en).forEach((key) => {
     if (!(key in I18N[k])) I18N[k][key] = I18N.en[key];
@@ -149,6 +183,9 @@ const I18N = {
 const statusEl = document.getElementById("status");
 const patientsEl = document.getElementById("patients");
 const medsEl = document.getElementById("meds");
+const newPatientForm = document.getElementById("new-patient");
+const newPatientName = document.getElementById("patient-name");
+const createPatientButton = document.getElementById("create-patient");
 const todayEl = document.getElementById("today-list");
 const historyEl = document.getElementById("history-list");
 const errEl = document.getElementById("err");
@@ -310,7 +347,7 @@ function medicationDoseLabel(m) {
 }
 async function effectiveTakenEvent(medicationId, plannedAt) {
   const { data, error } = await supabase.from("intake_events")
-    .select("id,event_type,supersedes_event_id,created_at")
+    .select("id,event_type,supersedes_event_id,actual_at")
     .eq("patient_id", selectedPatientId).eq("medication_id", medicationId).eq("planned_at", plannedAt)
     .order("created_at", { ascending: true });
   if (error) throw error;
@@ -319,12 +356,10 @@ async function effectiveTakenEvent(medicationId, plannedAt) {
   return rows.find(x => x.event_type === "taken" && !superseded.has(x.id)) || null;
 }
 
-function computeRecordedStatus(slotMs, nextSlotMs, log) {
-  if (log.status === "cancelled") return t("cancelled");
-  const actualMs = new Date(log.created_at || log.scheduled_at).getTime();
+function computeRecordedStatus(slotMs, actualAt) {
+  const actualMs = new Date(actualAt).getTime();
   if (actualMs < slotMs) return t("taken_early");
   if (actualMs <= slotMs + 10 * 60 * 1000) return t("taken_on_time");
-  if (nextSlotMs && actualMs < nextSlotMs) return t("taken_late");
   return t("taken_late");
 }
 function computeLiveStatus(slotMs, nextSlotMs, hasLog, isLastSlot, nowMs) {
@@ -352,6 +387,9 @@ function applyTexts() {
   document.getElementById("tzText").textContent = t("timezone");
   document.getElementById("localTimeText").textContent = t("local_time");
   document.getElementById("t_people").textContent = t("people");
+  document.getElementById("my-invitations-title").textContent = t("invitations");
+  document.getElementById("patient-name-label").textContent = t("patient_name");
+  createPatientButton.textContent = t("create_patient");
   document.getElementById("t_meds").textContent = t("meds");
   document.getElementById("t_addmed").textContent = t("add_med");
   document.getElementById("medName").placeholder = t("med_name_ph");
@@ -370,7 +408,10 @@ function applyTexts() {
   if (!selectedPatientId) selectedEl.textContent = t("selected_none");
 }
 function updateModeUI(mode) {
-  teamBoxEl.style.display = mode === "team" ? "block" : "none";
+  const canInvite = ["owner", "admin"].includes(selectedRole);
+  teamBoxEl.style.display = mode === "team" || canInvite ? "block" : "none";
+  document.getElementById("team-invite-form").hidden = !canInvite;
+  teamNoteEl.textContent = t(mode === "team" ? "team_note" : "invite_to_team");
 }
 
 async function renderSelectedHeader() {
@@ -410,9 +451,36 @@ async function fetchPatients() {
   errEl.textContent = "";
   const { data, error } = await supabase.from("patients")
     .select("id,display_name,timezone,created_at").order("created_at", { ascending:false });
-  if (error) { errEl.textContent = t("patients_error") + error.message; return []; }
+  if (error) throw error;
   return data || [];
 }
+
+newPatientForm.onsubmit = async event => {
+  event.preventDefault();
+  const name = newPatientName.value.trim();
+  if (!name || createPatientButton.disabled) return;
+  createPatientButton.disabled = true;
+  errEl.textContent = "";
+  let created = false;
+  try {
+    const { data: patientId, error } = await supabase.rpc("create_patient", {
+      patient_name: name,
+      patient_timezone: currentTimezone
+    });
+    if (error) throw error;
+    created = true;
+    newPatientForm.hidden = true;
+    cachedPatients = await fetchPatients();
+    await renderPatientsList(cachedPatients);
+    const patient = cachedPatients.find(item => item.id === patientId);
+    if (!patient) throw new Error(t("no_patients"));
+    await selectPatient(patient.id, patient.display_name, patient.timezone);
+  } catch (error) {
+    errEl.textContent = created ? t("patient_created_reload") : t("patient_create_error") + error.message;
+  } finally {
+    createPatientButton.disabled = false;
+  }
+};
 
 async function renderPatientsList(patients) {
   patientsEl.innerHTML = "";
@@ -458,10 +526,8 @@ async function loadMeds() {
   });
 }
 
-async function mark(medicationId, slotLabel, action) {
+async function mark(medicationId, plannedAt, action) {
   if (!selectedPatientId) return;
-  const today = patientToday();
-  const plannedAt = plannedIsoFor(today.date, slotLabel);
   const key = `${selectedPatientId}:${medicationId}:${plannedAt}`;
   if (intakeInFlight.has(key)) return;
   intakeInFlight.add(key);
@@ -488,10 +554,8 @@ async function mark(medicationId, slotLabel, action) {
   } catch (e) { alert(t("today_error") + (e?.message || e)); }
   finally { intakeInFlight.delete(key); }
 }
-async function clearMark(medicationId, slotLabel) {
+async function clearMark(medicationId, plannedAt) {
   if (!selectedPatientId) return;
-  const today = patientToday();
-  const plannedAt = plannedIsoFor(today.date, slotLabel);
   try {
     const prior = await effectiveTakenEvent(medicationId, plannedAt);
     if (!prior) return;
@@ -545,11 +609,11 @@ async function loadToday() {
       const slot=slots[idx], plannedAt=plannedIsoFor(today.date,slot), slotMs=new Date(plannedAt).getTime();
       const nextSlotMs = idx < slots.length-1 ? new Date(plannedIsoFor(today.date,slots[idx+1])).getTime() : getZonedDayRange(today.timeZone).nextStartMs;
       const existing = await effectiveTakenEvent(med.id, plannedAt);
-      const liveStatus = existing ? computeRecordedStatus(slotMs,nextSlotMs,{status:"taken",created_at:existing.created_at,scheduled_at:plannedAt}) : computeLiveStatus(slotMs,nextSlotMs,false,idx===slots.length-1,nowMs);
+      const liveStatus = existing ? computeRecordedStatus(slotMs, existing.actual_at) : computeLiveStatus(slotMs,nextSlotMs,false,idx===slots.length-1,nowMs);
       const row=document.createElement("div"); row.className="slot";
       row.innerHTML=`<div class="slot-head"><div><strong>${escapeHtml(slot)}</strong> <span class="muted">— ${escapeHtml(t("status_label"))}: <span class="status-chip">${escapeHtml(liveStatus)}</span></span></div></div><div class="inline" style="margin-top:8px;">${existing ? `<button data-act="cancel">${escapeHtml(t("cancel"))}</button><button data-act="clear">${escapeHtml(t("correct"))}</button>` : `<button data-act="taken">${escapeHtml(t("taken"))}</button>`}</div>`;
-      if (existing) { row.querySelector('[data-act="cancel"]').onclick=()=>mark(med.id,slot,"cancelled"); row.querySelector('[data-act="clear"]').onclick=()=>clearMark(med.id,slot); }
-      else row.querySelector('[data-act="taken"]').onclick=()=>mark(med.id,slot,"taken");
+      if (existing) { row.querySelector('[data-act="cancel"]').onclick=()=>mark(med.id,plannedAt,"cancelled"); row.querySelector('[data-act="clear"]').onclick=()=>clearMark(med.id,plannedAt); }
+      else row.querySelector('[data-act="taken"]').onclick=()=>mark(med.id,plannedAt,"taken");
       block.appendChild(row);
     }
     todayEl.appendChild(block);
@@ -562,7 +626,7 @@ async function loadHistory() {
   if (!selectedPatientId) return;
   const since = new Date(Date.now()-7*24*60*60*1000).toISOString();
   const { data, error } = await supabase.from("intake_events")
-    .select("event_type,planned_at,actual_at,status,actor_user_id,created_at,medication_id,supersedes_event_id")
+    .select("event_type,planned_at,actual_at,status,actor_user_id,created_at,medication_id,supersedes_event_id,medications(name)")
     .eq("patient_id", selectedPatientId).gte("created_at",since).order("created_at",{ascending:false}).limit(100);
   if (error) { historyEl.textContent=t("history_error")+error.message; return; }
   if (!data?.length) { historyEl.textContent=t("no_history"); return; }
@@ -571,7 +635,8 @@ async function loadHistory() {
     const actualText=formatInTimeZone(r.actual_at || r.created_at, selectedPatientTimezone);
     const plannedText=formatInTimeZone(r.planned_at, selectedPatientTimezone).split(" ").pop();
     const actor = r.actor_user_id === currentUserId ? profileEmail : String(r.actor_user_id || "").slice(0,8);
-    item.innerHTML=`<div><strong>${escapeHtml(r.event_type)}</strong> — ${escapeHtml(actualText)}${actor ? ` — ${escapeHtml(actor)}` : ""}</div><div class="small muted">${escapeHtml(t("planned_slot"))}: ${escapeHtml(plannedText)}</div>`;
+    const medication = r.medications?.name;
+    item.innerHTML=`<div><strong>${escapeHtml(r.event_type)}</strong>${medication ? ` — ${escapeHtml(medication)}` : ""} — ${escapeHtml(actualText)}${actor ? ` — ${escapeHtml(actor)}` : ""}</div><div class="small muted">${escapeHtml(t("planned_slot"))}: ${escapeHtml(plannedText)}</div>`;
     historyEl.appendChild(item);
   });
 }
@@ -589,10 +654,10 @@ async function loadTeamMembers() {
 addTeamMemberBtn.onclick = async () => {
   if (!selectedPatientId) { teamEmailStatusEl.textContent=t("select_patient_first"); return; }
   if (!['owner','admin'].includes(selectedRole)) { teamEmailStatusEl.textContent='Only owner/admin can invite members'; return; }
-  const email=String(teamEmailEl.value||"").trim().toLowerCase(); if(!email){teamEmailStatusEl.textContent=t("enter_team_email");return;}
+  const email=String(teamEmailEl.value||"").trim().toLowerCase(); if(!email || !teamEmailEl.checkValidity()){teamEmailStatusEl.textContent=t("enter_team_email");return;}
   const { error } = await supabase.from("patient_memberships").insert({patient_id:selectedPatientId,user_id:null,role:'caregiver',status:'invited',invited_email:email,invited_by:currentUserId});
   if(error){teamEmailStatusEl.textContent=t("invite_save_error")+error.message;return;}
-  teamEmailEl.value=""; teamEmailStatusEl.textContent=t("team_added"); await loadTeamMembers();
+  teamEmailEl.value=""; teamEmailStatusEl.textContent=t("invite_created"); await loadTeamMembers();
 };
 
 document.getElementById("addMed").onclick = async () => {
@@ -627,6 +692,44 @@ document.getElementById("logout").onclick = async () => {
   await supabase.auth.signOut();
   window.location.replace("./auth-login.html");
 };
+async function loadMyInvitations() {
+  const section = document.getElementById("my-invitations");
+  const list = document.getElementById("invitations-list");
+  const message = document.getElementById("invitation-error");
+  const { data, error } = await supabase.rpc("list_my_patient_invitations");
+  list.replaceChildren();
+  message.textContent = error ? t("invitation_error") : "";
+  section.hidden = !error && !data?.length;
+  if (error) return;
+  for (const invitation of data || []) {
+    const row = document.createElement("li");
+    const button = document.createElement("button");
+    row.textContent = invitation.patient_name + " ";
+    button.textContent = t("accept_invitation");
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        const { data: patientId, error: acceptError } = await supabase.rpc("accept_patient_invitation", {
+          target_invitation_id: invitation.invitation_id
+        });
+        if (acceptError) throw acceptError;
+        cachedPatients = await fetchPatients();
+        await renderPatientsList(cachedPatients);
+        newPatientForm.hidden = cachedPatients.length > 0;
+        const patient = cachedPatients.find(item => item.id === patientId);
+        if (patient) await selectPatient(patient.id, patient.display_name, patient.timezone);
+        await loadMyInvitations();
+      } catch {
+        message.textContent = t("invitation_error");
+      } finally {
+        button.disabled = false;
+      }
+    };
+    row.appendChild(button);
+    list.appendChild(row);
+  }
+}
+
 uiLangEl.onchange = null;
 async function init() {
   try {
@@ -636,10 +739,12 @@ async function init() {
     applyTexts();
     cachedPatients = await fetchPatients();
     await renderPatientsList(cachedPatients);
+    newPatientForm.hidden = cachedPatients.length > 0;
     if (cachedPatients.length > 0) {
       const p = cachedPatients[0];
       await selectPatient(p.id, p.display_name, p.timezone || "UTC");
     }
+    await loadMyInvitations();
   } catch (e) {
     statusEl.textContent = t("init_error") + (e?.message || String(e));
   }
