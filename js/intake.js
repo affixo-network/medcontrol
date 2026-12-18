@@ -19,12 +19,20 @@ window.markCancelled = function(medicationId, plannedAt) {
   addOrReplaceLog(medicationId, plannedAt, 'cancelled', nowISO());
   mount('action');
 };
+function localDateTimeInputValue(iso) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  const seconds = String(date.getSeconds()).padStart(2, '0');
+  return `${localDateFromISO(iso)}T${hours}:${minutes}:${seconds}`;
+}
 window.openCorrection = function(medicationId, plannedAt) {
   const existing = getLogForSchedule(medicationId, plannedAt);
   const dialog = document.getElementById('correctionDialog');
   const content = document.getElementById('correctionContent');
-  const defaultValue = existing ? existing.actualAt.slice(0,16) : nowISO().slice(0,16);
-  content.innerHTML = `<div class="form-grid"><div><label>${escapeHtml(tr('choose_action'))}</label><select id="correction_action"><option value="taken">${escapeHtml(tr('take'))}</option><option value="cancelled">${escapeHtml(tr('cancel'))}</option></select></div><div><label>${escapeHtml(tr('mark_time'))}</label><input id="correction_time" type="datetime-local" value="${escapeHtml(defaultValue)}"></div><div class="full"><p class="muted">${escapeHtml(tr('correction_help'))}</p></div><div class="full right"><button onclick="applyCorrection('${medicationId}','${plannedAt}')">${escapeHtml(tr('apply_correction'))}</button> <button onclick="document.getElementById('correctionDialog').close()">${escapeHtml(tr('close'))}</button></div></div>`;
+  const defaultValue = localDateTimeInputValue(existing?.actualAt || nowISO());
+  content.innerHTML = `<div class="form-grid"><div><label>${escapeHtml(tr('choose_action'))}</label><select id="correction_action"><option value="taken">${escapeHtml(tr('take'))}</option><option value="cancelled">${escapeHtml(tr('cancel'))}</option></select></div><div><label>${escapeHtml(tr('mark_time'))}</label><input id="correction_time" type="datetime-local" step="1" value="${escapeHtml(defaultValue)}"></div><div class="full"><p class="muted">${escapeHtml(tr('correction_help'))}</p></div><div class="full right"><button onclick="applyCorrection('${medicationId}','${plannedAt}')">${escapeHtml(tr('apply_correction'))}</button> <button onclick="document.getElementById('correctionDialog').close()">${escapeHtml(tr('close'))}</button></div></div>`;
   if (existing) {
     const select = content.querySelector('#correction_action');
     if (select) select.value = existing.action;
@@ -35,7 +43,15 @@ window.applyCorrection = function(medicationId, plannedAt) {
   const action = document.getElementById('correction_action').value;
   const localValue = document.getElementById('correction_time').value;
   if (!localValue) return alert('Укажите время исправления.');
-  addOrReplaceLog(medicationId, plannedAt, action, new Date(localValue).toISOString());
+  const actual = new Date(localValue);
+  if (Number.isNaN(actual.getTime())) return alert('Укажите корректное время исправления.');
+  const existing = getLogForSchedule(medicationId, plannedAt);
+  // HTML normalizes a datetime-local value by omitting zero seconds.
+  const normalizedValue = localValue.length === 16 ? `${localValue}:00` : localValue;
+  const actualAt = existing && localDateTimeInputValue(existing.actualAt) === normalizedValue
+    ? existing.actualAt
+    : actual.toISOString();
+  addOrReplaceLog(medicationId, plannedAt, action, actualAt);
   document.getElementById('correctionDialog').close();
   mount('action');
 };

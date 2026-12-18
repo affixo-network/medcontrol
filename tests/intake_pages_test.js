@@ -1,0 +1,133 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const root = path.resolve(__dirname, '..');
+const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+const medication = { id: 'synthetic', name: 'Synthetic fixture', active: true, scheduleType: 'daily', times: ['09:34'] };
+const plannedAt = '2026-08-12T06:34:00.000Z';
+const actualAt = '2026-08-12T06:34:30.000Z';
+const localeKey = 'affixo_medcontrol_standard_v3';
+process.env.TZ = 'Europe/Moscow';
+
+function loadPage(filename, { withIntake = false, restoreError = false } = {}) {
+  const nodes = new Map();
+  const element = id => {
+    if (!nodes.has(id)) {
+      nodes.set(id, {
+        innerHTML: '',
+        showModal() {},
+        close() {},
+        querySelector: () => ({}),
+        setAttribute() {},
+        replaceChildren(child) { this.child = child; }
+      });
+    }
+    return nodes.get(id);
+  };
+  const storage = new Map([[localeKey, JSON.stringify({
+    settings: { interfaceLanguage: 'en', country: 'Russia', timezone: process.env.TZ },
+    medications: [{ ...medication, name: 'Previous account fixture' }],
+    intakeLogs: []
+  })]]);
+  const client = {
+    auth: { getSession: async () => ({ data: { session: { user: { id: 'test-user' } } } }) },
+    rpc: async () => restoreError ? { error: new Error('Synthetic outage') } : { data: 'test-patient' },
+    from(table) {
+      const data = table === 'mc_medications'
+        ? [{ id: 'db-med', legacy_local_id: medication.id, data: medication }]
+        : withIntake
+          ? [{ legacy_event_id: 'test-event', medication_id: 'db-med', planned_at: plannedAt, actual_at: actualAt, event_type: 'taken' }]
+          : [];
+      return { select: () => ({ eq: () => ({ order: async () => ({ data }) }) }) };
+    }
+  };
+  class FixedDate extends Date {
+    constructor(...args) { super(...(args.length ? args : [actualAt])); }
+    static now() { return Date.parse(actualAt); }
+  }
+  const document = {
+    body: element('body'),
+    getElementById: element,
+    createElement: element
+  };
+  const context = vm.createContext({
+    document,
+    Date: FixedDate,
+    console: { log() {}, error() {} },
+    navigator: { language: 'en' },
+    localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
+    setInterval: () => 0,
+    clearInterval() {},
+    supabase: { createClient: () => client }
+  });
+  context.window = context;
+  const run = code => vm.runInContext(code, context);
+  const html = read(filename);
+  for (const match of html.matchAll(/<script src="(js\/[^"]+|core\.js)"><\/script>/g)) {
+    vm.runInContext(read(match[1]), context, { filename: match[1] });
+  }
+  const entry = html.match(/<script>(MedControlSupabaseRestore\.start\('[^']+'\));<\/script>/);
+  assert.ok(entry, filename);
+  return { context, document, element, run, start: () => run(entry[1]) };
+}
+
+async function testPages() {
+  const dashboard = loadPage('dashboard.html');
+  await dashboard.start();
+  assert.match(dashboard.document.body.innerHTML, /Synthetic fixture/);
+  const action = loadPage('action.html', { withIntake: true });
+  await action.start();
+  assert.match(action.document.body.innerHTML, /Synthetic fixture/);
+  assert.equal(action.run('buildTodayEntries()[0].displayStatus'), 'taken_on_time');
+
+  action.context.openCorrection(medication.id, plannedAt);
+  const field = action.element('correctionContent').innerHTML.match(/value="(2026-[^"]+)"/)[1];
+  assert.equal(field, '2026-08-12T09:34:30');
+  action.element('correction_action').value = 'taken';
+  action.element('correction_time').value = field;
+  let saved;
+  action.context.MedControlSupabaseBridge.queue = state => { saved = state; };
+  action.context.applyCorrection(medication.id, plannedAt);
+  assert.equal(saved.intakeLogs[0].actualAt, actualAt);
+
+  for (const page of ['dashboard.html', 'action.html', 'input.html']) {
+    const failure = loadPage(page, { restoreError: true });
+    await failure.start();
+    assert.equal(failure.context.MedControlSupabaseBridge.isReady(), false);
+    assert.match(failure.element('app').child.textContent, /Could not load data/);
+    assert.equal(failure.document.body.innerHTML, '');
+  }
+}
+
+async function testMainApp() {
+  let recorded;
+  const context = vm.createContext({
+    document: { getElementById: () => ({}) },
+    Date,
+    mockSupabase: {
+      rpc: async (name, payload) => { recorded = { name, payload }; return {}; }
+    }
+  });
+  const module = read('app.html').match(/<script type="module">([\s\S]*?)<\/script>/)[1]
+    .replace(/^import .*$/gm, '')
+    .replace('createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY)', 'mockSupabase')
+    .replace('await init();', '');
+  vm.runInContext(module, context, { filename: 'app.html' });
+  const run = code => vm.runInContext(code, context);
+  assert.equal(run('computeRecordedStatus(Date.parse("2026-08-12T06:34:00Z"), "2026-08-12T06:33:30Z")'), 'Taken early');
+  assert.equal(run('computeRecordedStatus(Date.parse("2026-08-12T06:34:00Z"), "2026-08-12T06:34:30Z")'), 'Taken on time');
+
+  run('selectedPatientId = "test-patient"; loadToday = async () => {}; loadHistory = async () => {};');
+  await run('mark("test-med", "2026-08-12T23:59:00Z", "taken")');
+  assert.equal(recorded.name, 'record_taken_intake');
+  assert.equal(recorded.payload.target_planned_at, '2026-08-12T23:59:00Z');
+}
+
+Promise.all([testPages(), testMainApp()])
+  .then(() => console.log('intake_pages_test: PASS'))
+  .catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+  });

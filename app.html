@@ -310,7 +310,7 @@ function medicationDoseLabel(m) {
 }
 async function effectiveTakenEvent(medicationId, plannedAt) {
   const { data, error } = await supabase.from("intake_events")
-    .select("id,event_type,supersedes_event_id,created_at")
+    .select("id,event_type,supersedes_event_id,actual_at")
     .eq("patient_id", selectedPatientId).eq("medication_id", medicationId).eq("planned_at", plannedAt)
     .order("created_at", { ascending: true });
   if (error) throw error;
@@ -319,12 +319,10 @@ async function effectiveTakenEvent(medicationId, plannedAt) {
   return rows.find(x => x.event_type === "taken" && !superseded.has(x.id)) || null;
 }
 
-function computeRecordedStatus(slotMs, nextSlotMs, log) {
-  if (log.status === "cancelled") return t("cancelled");
-  const actualMs = new Date(log.created_at || log.scheduled_at).getTime();
+function computeRecordedStatus(slotMs, actualAt) {
+  const actualMs = new Date(actualAt).getTime();
   if (actualMs < slotMs) return t("taken_early");
   if (actualMs <= slotMs + 10 * 60 * 1000) return t("taken_on_time");
-  if (nextSlotMs && actualMs < nextSlotMs) return t("taken_late");
   return t("taken_late");
 }
 function computeLiveStatus(slotMs, nextSlotMs, hasLog, isLastSlot, nowMs) {
@@ -458,10 +456,8 @@ async function loadMeds() {
   });
 }
 
-async function mark(medicationId, slotLabel, action) {
+async function mark(medicationId, plannedAt, action) {
   if (!selectedPatientId) return;
-  const today = patientToday();
-  const plannedAt = plannedIsoFor(today.date, slotLabel);
   const key = `${selectedPatientId}:${medicationId}:${plannedAt}`;
   if (intakeInFlight.has(key)) return;
   intakeInFlight.add(key);
@@ -488,10 +484,8 @@ async function mark(medicationId, slotLabel, action) {
   } catch (e) { alert(t("today_error") + (e?.message || e)); }
   finally { intakeInFlight.delete(key); }
 }
-async function clearMark(medicationId, slotLabel) {
+async function clearMark(medicationId, plannedAt) {
   if (!selectedPatientId) return;
-  const today = patientToday();
-  const plannedAt = plannedIsoFor(today.date, slotLabel);
   try {
     const prior = await effectiveTakenEvent(medicationId, plannedAt);
     if (!prior) return;
@@ -545,11 +539,11 @@ async function loadToday() {
       const slot=slots[idx], plannedAt=plannedIsoFor(today.date,slot), slotMs=new Date(plannedAt).getTime();
       const nextSlotMs = idx < slots.length-1 ? new Date(plannedIsoFor(today.date,slots[idx+1])).getTime() : getZonedDayRange(today.timeZone).nextStartMs;
       const existing = await effectiveTakenEvent(med.id, plannedAt);
-      const liveStatus = existing ? computeRecordedStatus(slotMs,nextSlotMs,{status:"taken",created_at:existing.created_at,scheduled_at:plannedAt}) : computeLiveStatus(slotMs,nextSlotMs,false,idx===slots.length-1,nowMs);
+      const liveStatus = existing ? computeRecordedStatus(slotMs, existing.actual_at) : computeLiveStatus(slotMs,nextSlotMs,false,idx===slots.length-1,nowMs);
       const row=document.createElement("div"); row.className="slot";
       row.innerHTML=`<div class="slot-head"><div><strong>${escapeHtml(slot)}</strong> <span class="muted">— ${escapeHtml(t("status_label"))}: <span class="status-chip">${escapeHtml(liveStatus)}</span></span></div></div><div class="inline" style="margin-top:8px;">${existing ? `<button data-act="cancel">${escapeHtml(t("cancel"))}</button><button data-act="clear">${escapeHtml(t("correct"))}</button>` : `<button data-act="taken">${escapeHtml(t("taken"))}</button>`}</div>`;
-      if (existing) { row.querySelector('[data-act="cancel"]').onclick=()=>mark(med.id,slot,"cancelled"); row.querySelector('[data-act="clear"]').onclick=()=>clearMark(med.id,slot); }
-      else row.querySelector('[data-act="taken"]').onclick=()=>mark(med.id,slot,"taken");
+      if (existing) { row.querySelector('[data-act="cancel"]').onclick=()=>mark(med.id,plannedAt,"cancelled"); row.querySelector('[data-act="clear"]').onclick=()=>clearMark(med.id,plannedAt); }
+      else row.querySelector('[data-act="taken"]').onclick=()=>mark(med.id,plannedAt,"taken");
       block.appendChild(row);
     }
     todayEl.appendChild(block);
