@@ -102,12 +102,20 @@ async function testPages() {
 }
 
 async function testMainApp() {
+  const nodes = new Map();
+  const element = id => {
+    if (!nodes.has(id)) nodes.set(id, {});
+    return nodes.get(id);
+  };
   let recorded;
   const context = vm.createContext({
-    document: { getElementById: () => ({}) },
+    document: { getElementById: element },
     Date,
     mockSupabase: {
-      rpc: async (name, payload) => { recorded = { name, payload }; return {}; }
+      rpc: async (name, payload) => {
+        recorded = { name, payload };
+        return { data: name === 'create_patient' ? 'test-patient' : 'test-event' };
+      }
     }
   });
   const module = read('app.html').match(/<script type="module">([\s\S]*?)<\/script>/)[1]
@@ -123,6 +131,20 @@ async function testMainApp() {
   await run('mark("test-med", "2026-08-12T23:59:00Z", "taken")');
   assert.equal(recorded.name, 'record_taken_intake');
   assert.equal(recorded.payload.target_planned_at, '2026-08-12T23:59:00Z');
+
+  run(`
+    fetchPatients = async () => [{ id: 'test-patient', display_name: 'Synthetic patient', timezone: 'UTC' }];
+    renderPatientsList = async () => {};
+    selectPatient = async id => { selectedPatientId = id; };
+    currentTimezone = 'Europe/Moscow';
+  `);
+  element('patient-name').value = '  Synthetic patient  ';
+  await element('new-patient').onsubmit({ preventDefault() {} });
+  assert.equal(recorded.name, 'create_patient');
+  assert.equal(recorded.payload.patient_name, 'Synthetic patient');
+  assert.equal(recorded.payload.patient_timezone, 'Europe/Moscow');
+  assert.equal(element('new-patient').hidden, true);
+  assert.equal(run('selectedPatientId'), 'test-patient');
 }
 
 Promise.all([testPages(), testMainApp()])
