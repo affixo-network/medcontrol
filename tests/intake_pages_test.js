@@ -207,7 +207,9 @@ async function testDeviceSync() {
     }
   };
   const window = { supabase: { createClient: () => mock } };
-  vm.runInNewContext(read('js/supabase-live-bridge.js'), { window, console: { error() {} } });
+  const context = vm.createContext({ window, console: { error() {} } });
+  vm.runInContext(read('js/supabase-public-config.js'), context);
+  vm.runInContext(read('js/supabase-live-bridge.js'), context);
   const bridge = window.MedControlSupabaseBridge;
   bridge.boot('owner', 'test-patient');
   const unchangedLog = { id: 'older', medicationId: medication.id, plannedAt, actualAt, action: 'taken' };

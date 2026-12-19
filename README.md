@@ -133,3 +133,18 @@ Further improvements may include:
 - backend validation hardening
 - extended analytics
 - notifications
+
+## Separate commercial build
+
+The checked-in [Vercel configuration](vercel.json) and the source assets keep their Staging configuration. The separate [commercial Vercel profile](deployment/vercel.commercial.json) builds only the application assets to `dist-commercial/`. Use that profile on a separate hosting project and domain.
+
+Set these build variables in the commercial project's **Production** scope only:
+
+| Variable | Value |
+|---|---|
+| `MEDCONTROL_COMMERCIAL_SUPABASE_REF` | Approved commercial Supabase project reference, the 20-character subdomain of its Supabase URL |
+| `MEDCONTROL_COMMERCIAL_SUPABASE_PUBLISHABLE_KEY` | Publishable browser key from that same project, beginning with `sb_publishable_` |
+
+With the variables set, `node scripts/build-commercial.mjs` creates the artifact for review. It requires a new output directory and fails before generating files when a setting is missing, the Staging configuration is supplied, or Vercel is building a Preview or Development deployment. The command performs no database or deployment operations.
+
+The commercial build uses settings shared by the main and older application screens. Before putting it into service, verify that the approved project has the required schema, email delivery, and allowed Auth callback URLs for the commercial domain. Run the smoke test with synthetic accounts on an isolated environment.
