@@ -142,7 +142,12 @@ function nowClock() {
   return new Intl.DateTimeFormat("en-GB", { timeZone: cfg.timeZone, day:"2-digit", month:"2-digit", year:"numeric", hour:"2-digit", minute:"2-digit", hour12:false }).format(new Date()).replace(",", "");
 }
 function parseSlots() {
-  return document.getElementById("slots").value.split(",").map(s => s.trim()).filter(Boolean);
+  const input = document.getElementById("slots");
+  const slots = input.value.split(",").map(value => value.trim());
+  const valid = slots.every(value => /^([01]\d|2[0-3]):[0-5]\d$/.test(value));
+  input.setCustomValidity(valid ? "" : "Use comma-separated times in HH:MM format, from 00:00 to 23:59.");
+  if (!input.reportValidity()) return null;
+  return [...new Set(slots)].sort();
 }
 function render() {
   const todayEl = document.getElementById("today");
@@ -165,12 +170,14 @@ function render() {
   state.slots.forEach((slot) => {
     const div = document.createElement("div");
     div.className = "slot";
-    div.innerHTML = `<div><strong>${slot.time}</strong> — <span class="status">${slot.status}</span></div>
+    div.innerHTML = `<div><strong></strong> — <span class="status"></span></div>
       <div class="inline" style="margin-top:8px;">
         <button data-act="taken">Taken</button>
         <button data-act="missed">Missed</button>
         <button data-act="clear">Clear</button>
       </div>`;
+    div.querySelector("strong").textContent = slot.time;
+    div.querySelector(".status").textContent = slot.status;
     div.querySelector('[data-act="taken"]').onclick = () => mark(slot.time, "taken");
     div.querySelector('[data-act="missed"]').onclick = () => mark(slot.time, "missed");
     div.querySelector('[data-act="clear"]').onclick = () => clearSlot(slot.time);
@@ -187,7 +194,9 @@ function render() {
 
   if (modeEl.value === "team") {
     teamCard.style.display = "block";
-    activeActor.innerHTML = state.members.map((m, idx) => `<option value="${idx}">${m.role} — ${m.email}</option>`).join("");
+    activeActor.replaceChildren(...state.members.map((member, index) => new Option(
+      `${member.role} — ${member.email}`, String(index)
+    )));
     activeActor.value = String(state.activeActorIndex);
     activeActor.onchange = () => { state.activeActorIndex = Number(activeActor.value); };
     memberList.textContent = state.members.map((m) => `${m.role}: ${m.email}`).join(" | ");
@@ -197,6 +206,7 @@ function render() {
 }
 function startDemo() {
   const slots = parseSlots();
+  if (!slots) return;
   const seconds = modeEl.value === "team" ? 120 : 45;
   state = {
     remaining: seconds,
@@ -224,16 +234,14 @@ function actionStatus(kind, slotTime) {
   }).format(new Date()).replace(",", "");
   const actualClock = actual.split(" ").pop();
   if (kind === "missed") return { ui:text("missed"), actual };
-  if (actualClock < slotTime) return { ui:text("early"), actual };
-  if (actualClock <= addMinutes(slotTime, 10)) return { ui:text("ontime"), actual };
+  const difference = minutesOfDay(actualClock) - minutesOfDay(slotTime);
+  if (difference < 0) return { ui:text("early"), actual };
+  if (difference <= 10) return { ui:text("ontime"), actual };
   return { ui:text("late"), actual };
 }
-function addMinutes(hhmm, plus) {
-  const [h,m] = hhmm.split(":").map(Number);
-  const total = h * 60 + m + plus;
-  const hh = String(Math.floor(total / 60) % 24).padStart(2,"0");
-  const mm = String(total % 60).padStart(2,"0");
-  return `${hh}:${mm}`;
+function minutesOfDay(hhmm) {
+  const [hours, minutes] = hhmm.split(":").map(Number);
+  return hours * 60 + minutes;
 }
 function mark(slotTime, kind) {
   const slot = state.slots.find((s) => s.time === slotTime);

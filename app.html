@@ -157,6 +157,7 @@ Object.assign(I18N.en, {
   invitation_error: "Could not load or accept invitations. Reload the page to retry.",
   invite_created: "Invitation saved. Ask the recipient to sign in to MedControl with this email and accept it in the app.",
   invite_to_team: "Invite a caregiver to monitor this patient.",
+  skipped_clock_time: "This local time does not exist today. Review the schedule.",
   patient_name: "Patient name",
   create_patient: "Create patient",
   patient_create_error: "Could not create patient: ",
@@ -168,6 +169,7 @@ Object.assign(I18N.ru, {
   invitation_error: "Не удалось загрузить или принять приглашения. Обновите страницу и повторите попытку.",
   invite_created: "Приглашение сохранено. Попросите получателя войти в МедКонтроль с этим адресом и принять приглашение в приложении.",
   invite_to_team: "Пригласите помощника для совместного наблюдения.",
+  skipped_clock_time: "Сегодня этого времени нет из-за перевода часов. Проверьте расписание.",
   patient_name: "Имя пациента",
   create_patient: "Создать карточку пациента",
   patient_create_error: "Не удалось создать карточку пациента: ",
@@ -206,6 +208,7 @@ const teamMembersListEl = document.getElementById("team-members-list");
 const teamInviteStatusEl = document.getElementById("team-invite-status");
 
 let selectedPatientId = null;
+let patientSelection = 0;
 let cachedPatients = [];
 let role = "unknown";
 let profileEmail = "";
@@ -279,10 +282,17 @@ function getOffsetMinutesAt(timeZone, date) {
     return 0;
   }
 }
-function zonedDateTimeToUtcMs(timeZone, y, m, d, hh, mm, ss = 0) {
-  const approxUtc = Date.UTC(y, m - 1, d, hh, mm, ss, 0);
-  const offsetMin = getOffsetMinutesAt(timeZone, new Date(approxUtc));
-  return approxUtc - offsetMin * 60000;
+function zonedDateTimeToUtcMs(timeZone, year, month, day, hour, minute) {
+  const wallClock = Date.UTC(year, month - 1, day, hour, minute);
+  const dayMs = 24 * 60 * 60 * 1000;
+  const offsets = new Set([-dayMs, 0, dayMs].map(delta => getOffsetMinutesAt(timeZone, new Date(wallClock + delta))));
+  const candidates = [];
+  for (const offset of offsets) {
+    const instant = wallClock - offset * 60 * 1000;
+    if (getOffsetMinutesAt(timeZone, new Date(instant)) === offset) candidates.push(instant);
+  }
+  // Use the first occurrence of a repeated wall-clock time. A gap has no valid instant.
+  return candidates.length ? Math.min(...candidates) : null;
 }
 function zonedNowParts(timeZone, date = new Date()) {
   const parts = new Intl.DateTimeFormat("en-GB", {
@@ -290,17 +300,6 @@ function zonedNowParts(timeZone, date = new Date()) {
   }).formatToParts(date);
   const val = (type) => parts.find((p) => p.type === type)?.value || "00";
   return { year:+val("year"), month:+val("month"), day:+val("day"), hour:+val("hour"), minute:+val("minute"), second:+val("second") };
-}
-function getZonedSlotMs(timeZone, hhmm, refDate = new Date()) {
-  const nowP = zonedNowParts(timeZone, refDate);
-  const [hh, mm] = String(hhmm || "09:00").split(":").map((x) => parseInt(x, 10));
-  return zonedDateTimeToUtcMs(timeZone, nowP.year, nowP.month, nowP.day, hh || 0, mm || 0, 0);
-}
-function getZonedDayRange(timeZone, refDate = new Date()) {
-  const p = zonedNowParts(timeZone, refDate);
-  const start = zonedDateTimeToUtcMs(timeZone, p.year, p.month, p.day, 0, 0, 0);
-  const next = zonedDateTimeToUtcMs(timeZone, p.year, p.month, p.day + 1, 0, 0, 0);
-  return { startIso: new Date(start).toISOString(), endIso: new Date(next - 1).toISOString(), nextStartMs: next };
 }
 function formatInTimeZone(iso, timeZone) {
   const d = new Date(iso);
@@ -324,10 +323,10 @@ function isValidHHMM(s) {
   return /^([01]\d|2[0-3]):([0-5]\d)$/.test(String(s));
 }
 
-function patientToday() {
-  const p = zonedNowParts(selectedPatientTimezone || currentTimezone || "UTC");
-  const weekday = new Intl.DateTimeFormat("en-US", { timeZone: selectedPatientTimezone || currentTimezone || "UTC", weekday: "short" }).format(new Date());
-  return { date: `${p.year}-${String(p.month).padStart(2,"0")}-${String(p.day).padStart(2,"0")}`, weekday, timeZone: selectedPatientTimezone || currentTimezone || "UTC" };
+function patientToday(timeZone = selectedPatientTimezone || currentTimezone || "UTC", instant = new Date()) {
+  const p = zonedNowParts(timeZone, instant);
+  const weekday = new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short" }).format(instant);
+  return { date: `${p.year}-${String(p.month).padStart(2,"0")}-${String(p.day).padStart(2,"0")}`, weekday };
 }
 function scheduleRunsToday(s, today) {
   if (s.schedule_type === "daily") return (!s.start_date || today.date >= s.start_date) && (!s.end_date || today.date <= s.end_date);
@@ -335,20 +334,21 @@ function scheduleRunsToday(s, today) {
   if (s.schedule_type === "explicit_dates") return (s.explicit_dates || []).includes(today.date);
   return false;
 }
-function plannedIsoFor(dateText, slot) {
+function plannedIsoFor(dateText, slot, timeZone = selectedPatientTimezone || currentTimezone || "UTC") {
   const [y,m,d] = dateText.split("-").map(Number);
   const [hh,mm] = slot.split(":").map(Number);
-  return new Date(zonedDateTimeToUtcMs(selectedPatientTimezone || currentTimezone || "UTC", y,m,d,hh,mm,0)).toISOString();
+  const instant = zonedDateTimeToUtcMs(timeZone, y, m, d, hh, mm);
+  return instant === null ? null : new Date(instant).toISOString();
 }
 function medicationDoseLabel(m) {
   const intakeUnit = m.intake_unit === "other" ? m.intake_unit_other : m.intake_unit;
   const contentUnit = m.content_unit === "other" ? m.content_unit_other : m.content_unit;
   return `${m.intake_quantity ?? ""} ${intakeUnit || ""} (${m.content_value ?? ""} ${contentUnit || ""})`.trim();
 }
-async function effectiveTakenEvent(medicationId, plannedAt) {
+async function effectiveTakenEvent(patientId, medicationId, plannedAt) {
   const { data, error } = await supabase.from("intake_events")
     .select("id,event_type,supersedes_event_id,actual_at")
-    .eq("patient_id", selectedPatientId).eq("medication_id", medicationId).eq("planned_at", plannedAt)
+    .eq("patient_id", patientId).eq("medication_id", medicationId).eq("planned_at", plannedAt)
     .order("created_at", { ascending: true });
   if (error) throw error;
   const rows = data || [];
@@ -362,12 +362,9 @@ function computeRecordedStatus(slotMs, actualAt) {
   if (actualMs <= slotMs + 10 * 60 * 1000) return t("taken_on_time");
   return t("taken_late");
 }
-function computeLiveStatus(slotMs, nextSlotMs, hasLog, isLastSlot, nowMs) {
-  if (hasLog) return "";
+function computeLiveStatus(slotMs, isLastSlot, nowMs) {
   if (nowMs < slotMs) return t("waiting");
-  if (isLastSlot) return t("expired_0000");
-  if (nextSlotMs && nowMs < nextSlotMs) return t("overdue");
-  return t("overdue");
+  return t(isLastSlot ? "expired_0000" : "overdue");
 }
 function setLanguage(langCode, storeOnly = false) {
   currentLang = normalizeLang(langCode);
@@ -443,7 +440,7 @@ async function loadProfile() {
   countryLabelEl.textContent = countryConfig.countryName;
   startLocalClock();
   statusEl.textContent = `${t("logged_in_as")} ${profileEmail}`;
-  addMedSectionEl.style.display = "block";
+  addMedSectionEl.style.display = "none";
   await supabase.from("profiles").upsert({ id: currentUserId, timezone: currentTimezone }, { onConflict: "id" });
 }
 
@@ -489,34 +486,50 @@ async function renderPatientsList(patients) {
     const li = document.createElement("li");
     li.className = selectedPatientId === p.id ? "active" : "";
     li.textContent = `${p.display_name} — ${p.timezone || "UTC"}`;
-    li.onclick = async () => selectPatient(p.id, p.display_name, p.timezone || "UTC");
+    li.onclick = () => selectPatient(p.id, p.display_name, p.timezone || "UTC").catch(error => { errEl.textContent = t("patients_error") + error.message; });
     patientsEl.appendChild(li);
   });
 }
 
+function isCurrentPatient(patientId, selection) {
+  return selectedPatientId === patientId && patientSelection === selection;
+}
+
 async function selectPatient(patientId, displayName, patientTimezone = "UTC") {
+  const selection = ++patientSelection;
+  selectedRole = null;
+  for (const panel of [medsEl, todayEl, historyEl, teamMembersListEl, teamEmailStatusEl]) {
+    panel.replaceChildren();
+  }
+  teamBoxEl.style.display = "none";
+  addMedSectionEl.style.display = "none";
+  errEl.textContent = "";
   selectedPatientId = patientId;
   currentPatientName = displayName;
   selectedPatientTimezone = patientTimezone || "UTC";
+  await renderSelectedHeader();
   const { data: membership, error } = await supabase.from("patient_memberships")
     .select("role,status").eq("patient_id", patientId).eq("user_id", currentUserId).eq("status","accepted").maybeSingle();
-  if (error) throw error;
+  if (!isCurrentPatient(patientId, selection)) return;
+  if (error) { errEl.textContent = t("patients_error") + error.message; return; }
   selectedRole = membership?.role || null;
   role = selectedRole || "unknown";
   await renderSelectedHeader();
   applyTexts();
-  await loadMeds();
-  await loadToday();
-  await loadHistory();
-  await loadTeamMembers();
+  if (!isCurrentPatient(patientId, selection) || !selectedRole) return;
+  addMedSectionEl.style.display = ['owner','admin','caregiver'].includes(selectedRole) ? "block" : "none";
+  await Promise.all([loadMeds(), loadToday(), loadHistory(), loadTeamMembers()]);
 }
 
 async function loadMeds() {
   medsEl.innerHTML = "";
-  if (!selectedPatientId) return;
+  const patientId = selectedPatientId;
+  const selection = patientSelection;
+  if (!patientId) return;
   const { data, error } = await supabase.from("medications")
     .select("id,name,content_value,content_unit,content_unit_other,intake_quantity,intake_unit,intake_unit_other,active,cancelled,created_at")
-    .eq("patient_id", selectedPatientId).order("created_at", { ascending:false });
+    .eq("patient_id", patientId).order("created_at", { ascending:false });
+  if (!isCurrentPatient(patientId, selection)) return;
   if (error) { medsEl.innerHTML = `<li>${escapeHtml(t("meds_error") + error.message)}</li>`; return; }
   if (!data?.length) { medsEl.innerHTML = `<li>${escapeHtml(t("no_meds"))}</li>`; return; }
   data.forEach((m) => {
@@ -527,68 +540,69 @@ async function loadMeds() {
 }
 
 async function mark(medicationId, plannedAt, action) {
-  if (!selectedPatientId) return;
-  const key = `${selectedPatientId}:${medicationId}:${plannedAt}`;
+  const patientId = selectedPatientId;
+  const selection = patientSelection;
+  if (!patientId) return;
+  const key = `${patientId}:${medicationId}:${plannedAt}`;
   if (intakeInFlight.has(key)) return;
   intakeInFlight.add(key);
   try {
     if (action === "taken") {
       const { error } = await supabase.rpc("record_taken_intake", {
-        target_patient_id: selectedPatientId,
+        target_patient_id: patientId,
         target_medication_id: medicationId,
         target_planned_at: plannedAt,
         target_actual_at: new Date().toISOString()
       });
       if (error) throw error;
-    } else if (action === "cancelled") {
-      const prior = await effectiveTakenEvent(medicationId, plannedAt);
-      if (!prior) return;
+    } else if (action === "cancelled" || action === "reversal") {
+      const prior = await effectiveTakenEvent(patientId, medicationId, plannedAt);
+      if (!prior || !isCurrentPatient(patientId, selection)) return;
       const { error } = await supabase.from("intake_events").insert({
-        patient_id:selectedPatientId, medication_id:medicationId, event_type:"cancelled",
-        planned_at:plannedAt, actual_at:new Date().toISOString(), status:"cancelled",
-        supersedes_event_id:prior.id
+        patient_id: patientId,
+        medication_id: medicationId,
+        event_type: action,
+        planned_at: plannedAt,
+        actual_at: new Date().toISOString(),
+        status: action === "reversal" ? "reversed" : "cancelled",
+        supersedes_event_id: prior.id
       });
       if (error) throw error;
     }
-    await Promise.all([loadToday(), loadHistory()]);
-  } catch (e) { alert(t("today_error") + (e?.message || e)); }
-  finally { intakeInFlight.delete(key); }
-}
-async function clearMark(medicationId, plannedAt) {
-  if (!selectedPatientId) return;
-  try {
-    const prior = await effectiveTakenEvent(medicationId, plannedAt);
-    if (!prior) return;
-    const { error } = await supabase.from("intake_events").insert({
-      patient_id:selectedPatientId, medication_id:medicationId, event_type:"reversal",
-      planned_at:plannedAt, actual_at:new Date().toISOString(), status:"reversed",
-      supersedes_event_id:prior.id
-    });
-    if (error) throw error;
-    await Promise.all([loadToday(), loadHistory()]);
-  } catch (e) { alert(t("today_error") + (e?.message || e)); }
+    if (isCurrentPatient(patientId, selection)) await Promise.all([loadToday(), loadHistory()]);
+  } catch (error) {
+    if (isCurrentPatient(patientId, selection)) alert(t("today_error") + (error?.message || error));
+  } finally {
+    intakeInFlight.delete(key);
+  }
 }
 
 async function loadToday() {
-  todayEl.innerHTML = "";
-  if (!selectedPatientId) return;
-  const today = patientToday();
-  const nowMs = Date.now();
+  const patientId = selectedPatientId;
+  const selection = patientSelection;
+  const timezone = selectedPatientTimezone;
+  if (!patientId) return;
+  const now = new Date();
+  const today = patientToday(timezone, now);
+  const nowMs = now.getTime();
   const { data: meds, error: medsErr } = await supabase.from("medications")
     .select("id,name,content_value,content_unit,content_unit_other,intake_quantity,intake_unit,intake_unit_other")
-    .eq("patient_id", selectedPatientId).eq("active", true).eq("cancelled", false);
+    .eq("patient_id", patientId).eq("active", true).eq("cancelled", false);
+  if (!isCurrentPatient(patientId, selection)) return;
   if (medsErr) { todayEl.textContent = t("today_error") + medsErr.message; return; }
   if (!meds?.length) { todayEl.textContent = t("no_meds"); return; }
   const { data: schedules, error: schErr } = await supabase.from("medication_schedules")
     .select("id,medication_id,schedule_type,weekdays,explicit_dates,start_date,end_date")
-    .eq("patient_id", selectedPatientId);
+    .eq("patient_id", patientId);
+  if (!isCurrentPatient(patientId, selection)) return;
   if (schErr) { todayEl.textContent = t("today_error") + schErr.message; return; }
   const activeSchedules = (schedules || []).filter(s => scheduleRunsToday(s, today));
   const ids = activeSchedules.map(s => s.id);
   let times = [];
   if (ids.length) {
     const r = await supabase.from("medication_schedule_times").select("schedule_id,time_of_day")
-      .eq("patient_id", selectedPatientId).in("schedule_id", ids).order("time_of_day");
+      .eq("patient_id", patientId).in("schedule_id", ids).order("time_of_day");
+    if (!isCurrentPatient(patientId, selection)) return;
     if (r.error) { todayEl.textContent = t("today_error") + r.error.message; return; }
     times = r.data || [];
   }
@@ -600,34 +614,49 @@ async function loadToday() {
     const slot = String(row.time_of_day).slice(0,5);
     const arr = grouped.get(med.id) || []; arr.push(slot); grouped.set(med.id,arr);
   }
+  const rows = document.createDocumentFragment();
   for (const med of meds) {
     const slots = (grouped.get(med.id) || []).sort();
     if (!slots.length) continue;
     const block = document.createElement("div"); block.className="row-card"; block.style.padding="12px"; block.style.marginBottom="12px";
     block.innerHTML = `<div><strong>${escapeHtml(med.name)}</strong> — ${escapeHtml(medicationDoseLabel(med))}</div>`;
     for (let idx=0; idx<slots.length; idx++) {
-      const slot=slots[idx], plannedAt=plannedIsoFor(today.date,slot), slotMs=new Date(plannedAt).getTime();
-      const nextSlotMs = idx < slots.length-1 ? new Date(plannedIsoFor(today.date,slots[idx+1])).getTime() : getZonedDayRange(today.timeZone).nextStartMs;
-      const existing = await effectiveTakenEvent(med.id, plannedAt);
-      const liveStatus = existing ? computeRecordedStatus(slotMs, existing.actual_at) : computeLiveStatus(slotMs,nextSlotMs,false,idx===slots.length-1,nowMs);
-      const row=document.createElement("div"); row.className="slot";
+      const slot = slots[idx];
+      const plannedAt = plannedIsoFor(today.date, slot, timezone);
+      const row = document.createElement("div");
+      row.className = "slot";
+      if (plannedAt === null) {
+        row.innerHTML = `<strong>${escapeHtml(slot)}</strong> — ${escapeHtml(t("skipped_clock_time"))}`;
+        block.appendChild(row);
+        continue;
+      }
+      const slotMs = Date.parse(plannedAt);
+      const existing = await effectiveTakenEvent(patientId, med.id, plannedAt);
+      if (!isCurrentPatient(patientId, selection)) return;
+      const liveStatus = existing
+        ? computeRecordedStatus(slotMs, existing.actual_at)
+        : computeLiveStatus(slotMs, idx === slots.length - 1, nowMs);
       row.innerHTML=`<div class="slot-head"><div><strong>${escapeHtml(slot)}</strong> <span class="muted">— ${escapeHtml(t("status_label"))}: <span class="status-chip">${escapeHtml(liveStatus)}</span></span></div></div><div class="inline" style="margin-top:8px;">${existing ? `<button data-act="cancel">${escapeHtml(t("cancel"))}</button><button data-act="clear">${escapeHtml(t("correct"))}</button>` : `<button data-act="taken">${escapeHtml(t("taken"))}</button>`}</div>`;
-      if (existing) { row.querySelector('[data-act="cancel"]').onclick=()=>mark(med.id,plannedAt,"cancelled"); row.querySelector('[data-act="clear"]').onclick=()=>clearMark(med.id,plannedAt); }
+      if (existing) { row.querySelector('[data-act="cancel"]').onclick=()=>mark(med.id,plannedAt,"cancelled"); row.querySelector('[data-act="clear"]').onclick=()=>mark(med.id,plannedAt,"reversal"); }
       else row.querySelector('[data-act="taken"]').onclick=()=>mark(med.id,plannedAt,"taken");
       block.appendChild(row);
     }
-    todayEl.appendChild(block);
+    rows.appendChild(block);
   }
+  todayEl.replaceChildren(rows);
   if (!todayEl.children.length) todayEl.textContent = "No active schedule times today.";
 }
 
 async function loadHistory() {
   historyEl.innerHTML="";
-  if (!selectedPatientId) return;
+  const patientId = selectedPatientId;
+  const selection = patientSelection;
+  if (!patientId) return;
   const since = new Date(Date.now()-7*24*60*60*1000).toISOString();
   const { data, error } = await supabase.from("intake_events")
     .select("event_type,planned_at,actual_at,status,actor_user_id,created_at,medication_id,supersedes_event_id,medications(name)")
-    .eq("patient_id", selectedPatientId).gte("created_at",since).order("created_at",{ascending:false}).limit(100);
+    .eq("patient_id", patientId).gte("created_at",since).order("created_at",{ascending:false}).limit(100);
+  if (!isCurrentPatient(patientId, selection)) return;
   if (error) { historyEl.textContent=t("history_error")+error.message; return; }
   if (!data?.length) { historyEl.textContent=t("no_history"); return; }
   data.forEach(r => {
@@ -643,9 +672,12 @@ async function loadHistory() {
 
 async function loadTeamMembers() {
   teamMembersListEl.innerHTML=""; teamInviteStatusEl.textContent="";
-  if (!selectedPatientId) return;
+  const patientId = selectedPatientId;
+  const selection = patientSelection;
+  if (!patientId) return;
   const { data: members, error } = await supabase.from("patient_memberships")
-    .select("user_id,role,status,invited_email,created_at").eq("patient_id",selectedPatientId).order("created_at",{ascending:true});
+    .select("user_id,role,status,invited_email,created_at").eq("patient_id",patientId).order("created_at",{ascending:true});
+  if (!isCurrentPatient(patientId, selection)) return;
   if (error) { teamMembersListEl.innerHTML=`<li>${escapeHtml(t("team_list_error")+error.message)}</li>`; return; }
   const rows=members||[]; currentMode = rows.filter(x=>x.status==="accepted").length > 1 || rows.some(x=>x.status==="invited") ? "team" : "standard"; updateModeUI(currentMode);
   if (!rows.length) teamMembersListEl.innerHTML=`<li>${escapeHtml(t("no_team_members"))}</li>`;
@@ -655,7 +687,10 @@ addTeamMemberBtn.onclick = async () => {
   if (!selectedPatientId) { teamEmailStatusEl.textContent=t("select_patient_first"); return; }
   if (!['owner','admin'].includes(selectedRole)) { teamEmailStatusEl.textContent='Only owner/admin can invite members'; return; }
   const email=String(teamEmailEl.value||"").trim().toLowerCase(); if(!email || !teamEmailEl.checkValidity()){teamEmailStatusEl.textContent=t("enter_team_email");return;}
-  const { error } = await supabase.from("patient_memberships").insert({patient_id:selectedPatientId,user_id:null,role:'caregiver',status:'invited',invited_email:email,invited_by:currentUserId});
+  const patientId = selectedPatientId;
+  const selection = patientSelection;
+  const { error } = await supabase.from("patient_memberships").insert({patient_id:patientId,user_id:null,role:'caregiver',status:'invited',invited_email:email,invited_by:currentUserId});
+  if (!isCurrentPatient(patientId, selection)) return;
   if(error){teamEmailStatusEl.textContent=t("invite_save_error")+error.message;return;}
   teamEmailEl.value=""; teamEmailStatusEl.textContent=t("invite_created"); await loadTeamMembers();
 };
@@ -678,7 +713,10 @@ document.getElementById("addMed").onclick = async () => {
   const today=patientToday(), start=today.date; const endDate=new Date(`${start}T00:00:00Z`); endDate.setUTCDate(endDate.getUTCDate()+365); const end=endDate.toISOString().slice(0,10);
   const medication_data={name,manufacturer:'',contentValue:String(contentValue),contentUnit,contentUnitOther:'',intakeQuantity:String(intakeQuantity),intakeUnit,intakeUnitOther,details:name,order:'0',active:'true'};
   const schedule_data={scheduleType:'daily',weekdays:[],explicitDates:[],startDate:start,endDate:end};
-  const { error } = await supabase.rpc('create_medication_with_schedule',{target_patient_id:selectedPatientId,medication_data,schedule_data,schedule_times:slots.map(x=>`${x}:00`)});
+  const patientId = selectedPatientId;
+  const selection = patientSelection;
+  const { error } = await supabase.rpc('create_medication_with_schedule',{target_patient_id:patientId,medication_data,schedule_data,schedule_times:slots.map(x=>`${x}:00`)});
+  if (!isCurrentPatient(patientId, selection)) return;
   if(error){alert(t("cannot_add_med")+error.message);return;}
   ['medName','contentValue','doseValue','doseCustom','medSlots'].forEach(id=>document.getElementById(id).value=''); document.getElementById('doseUnit').value=''; doseCustomEl.style.display='none';
   await Promise.all([loadMeds(),loadToday(),loadHistory()]);
