@@ -105,14 +105,27 @@ async function testPages() {
 async function testMainApp() {
   const nodes = new Map();
   const element = id => {
-    if (!nodes.has(id)) nodes.set(id, {});
+    if (!nodes.has(id)) nodes.set(id, { style: {}, replaceChildren() {} });
     return nodes.get(id);
   };
   let recorded;
+  const memberships = new Map();
   const context = vm.createContext({
     document: { getElementById: element },
     Date,
     mockSupabase: {
+      from() {
+        let patientId;
+        const chain = {
+          select: () => chain,
+          eq: (key, value) => {
+            if (key === 'patient_id') patientId = value;
+            return chain;
+          },
+          maybeSingle: () => new Promise(resolve => memberships.set(patientId, resolve))
+        };
+        return chain;
+      },
       rpc: async (name, payload) => {
         recorded = { name, payload };
         return { data: name === 'create_patient' ? 'test-patient' : 'test-event' };
@@ -127,6 +140,32 @@ async function testMainApp() {
   const run = code => vm.runInContext(code, context);
   assert.equal(run('computeRecordedStatus(Date.parse("2026-08-12T06:34:00Z"), "2026-08-12T06:33:30Z")'), 'Taken early');
   assert.equal(run('computeRecordedStatus(Date.parse("2026-08-12T06:34:00Z"), "2026-08-12T06:34:30Z")'), 'Taken on time');
+
+  run('selectedPatientTimezone = "Europe/Berlin";');
+  assert.equal(run('plannedIsoFor("2027-03-28", "01:30")'), '2027-03-28T00:30:00.000Z');
+  assert.equal(run('plannedIsoFor("2027-03-28", "02:30")'), null);
+  assert.equal(run('plannedIsoFor("2027-03-28", "03:30")'), '2027-03-28T01:30:00.000Z');
+  assert.equal(run('plannedIsoFor("2027-10-31", "02:30")'), '2027-10-31T00:30:00.000Z');
+  assert.equal(run('plannedIsoFor("2026-10-04", "02:15", "Australia/Lord_Howe")'), null);
+  assert.equal(run('plannedIsoFor("2026-10-04", "02:45", "Australia/Lord_Howe")'), '2026-10-03T15:45:00.000Z');
+
+
+  run(`
+    renderSelectedHeader = async () => {};
+    applyTexts = () => {};
+    loadMeds = loadToday = loadHistory = loadTeamMembers = async () => {};
+  `);
+  const first = run('selectPatient("first", "First", "America/New_York")');
+  await Promise.resolve();
+  const second = run('selectPatient("second", "Second", "Europe/Berlin")');
+  await Promise.resolve();
+  memberships.get('second')({ data: { role: 'viewer' } });
+  await second;
+  memberships.get('first')({ data: { role: 'owner' } });
+  await first;
+  assert.equal(run('selectedPatientId'), 'second');
+  assert.equal(run('selectedRole'), 'viewer');
+  assert.equal(element('addmed-section').style.display, 'none');
 
   run('selectedPatientId = "test-patient"; loadToday = async () => {}; loadHistory = async () => {};');
   await run('mark("test-med", "2026-08-12T23:59:00Z", "taken")');
