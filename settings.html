@@ -33,7 +33,7 @@
 
   <section class="card">
     <h2>Role</h2>
-    <div id="roleInfo" class="muted">—</div>
+    <div class="muted">Your role is shown next to the selected patient in the app.</div>
   </section>
 
   <section class="card">
@@ -81,7 +81,7 @@
 
   <section class="card">
     <h2>Team Operation explanation</h2>
-    <p>Standard mode is for one responsible person. Team mode is for several responsible people who can record actions for the same patient. In History, every record must show the actual action time, the role, and the email of the actor.</p>
+    <p>Standard mode is for one responsible person. Team mode is for several responsible people who can record actions for the same patient. In History, every record must show the actual action time and the account identifier of the actor.</p>
     <p>Time is always shown in 24-hour format. Each planned slot has its own live status: waiting before the slot, overdue after the slot until the next slot, and actual confirmation status when an action is recorded.</p>
   </section>
 
@@ -115,20 +115,20 @@ const saveStatusEl = document.getElementById("saveStatus");
 countryEl.innerHTML = Object.entries(COUNTRY_CONFIG).map(([code, item]) => `<option value="${code}">${item.countryName}</option>`).join("");
 uiLangEl.innerHTML = Object.entries(LANGS).map(([code, label]) => `<option value="${code}">${label}</option>`).join("");
 
-function updatePreview() {
+function updatePreview(timeZone = timezoneEl.value) {
   const cfg = COUNTRY_CONFIG[countryEl.value];
-  timezoneEl.value = cfg.timeZone;
+  timezoneEl.value = timeZone;
   langLocalNameEl.value = LANGS[uiLangEl.value] || cfg.native;
   countryTimePreviewEl.value = new Intl.DateTimeFormat("en-GB", {
-    timeZone: cfg.timeZone, year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit", hour12:false
+    timeZone, year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit", hour12:false
   }).format(new Date());
 }
 countryEl.onchange = () => {
   const cfg = COUNTRY_CONFIG[countryEl.value];
   uiLangEl.value = cfg.lang;
-  updatePreview();
+  updatePreview(cfg.timeZone);
 };
-uiLangEl.onchange = updatePreview;
+uiLangEl.onchange = () => updatePreview();
 
 async function init() {
   const { data: sessionData } = await supabase.auth.getSession();
@@ -139,7 +139,7 @@ async function init() {
   const userId = sessionData.session.user.id;
   const { data: profile, error } = await supabase
     .from("profiles")
-    .select("email, role, country, timezone, ui_lang")
+    .select("country, timezone, interface_language")
     .eq("id", userId)
     .maybeSingle();
 
@@ -149,24 +149,23 @@ async function init() {
   }
 
   document.getElementById("status").textContent = "Loaded";
-  document.getElementById("accountInfo").textContent = profile?.email || sessionData.session.user.email || "—";
-  document.getElementById("roleInfo").textContent = profile?.role || "unknown";
+  document.getElementById("accountInfo").textContent = sessionData.session.user.email || "—";
 
   const currentCountry = (profile?.country || "DE").toUpperCase();
-  const cfg = COUNTRY_CONFIG[currentCountry] || COUNTRY_CONFIG.DE;
-  countryEl.value = currentCountry;
-  uiLangEl.value = (profile?.ui_lang || cfg.lang || "en");
-  timezoneEl.value = profile?.timezone || cfg.timeZone;
-  updatePreview();
+  countryEl.value = Object.hasOwn(COUNTRY_CONFIG, currentCountry) ? currentCountry : "DE";
+  const cfg = COUNTRY_CONFIG[countryEl.value];
+  const language = profile?.interface_language;
+  uiLangEl.value = Object.hasOwn(LANGS, language) ? language : cfg.lang;
+  updatePreview(profile?.timezone || cfg.timeZone);
 
   document.getElementById("save").onclick = async () => {
-    const chosen = COUNTRY_CONFIG[countryEl.value];
     const payload = {
+      id: userId,
       country: countryEl.value,
-      timezone: chosen.timeZone,
-      ui_lang: uiLangEl.value
+      timezone: timezoneEl.value,
+      interface_language: uiLangEl.value
     };
-    const { error: saveError } = await supabase.from("profiles").update(payload).eq("id", userId);
+    const { error: saveError } = await supabase.from("profiles").upsert(payload, { onConflict: "id" });
     if (saveError) {
       saveStatusEl.textContent = saveError.message;
       saveStatusEl.className = "";
