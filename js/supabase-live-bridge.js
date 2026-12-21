@@ -1,14 +1,13 @@
 (function () {
   'use strict';
-  const URL='https://havdtfcfqhxwdtiqqdej.supabase.co';
-  const KEY='sb_publishable_WRIoU60I_CWO1oOXYootow_8g3UYdBL';
+  const { url, publishableKey } = globalThis.MedControlSupabaseConfig;
 
   let supabaseClient;
   let account;
   let pending = Promise.resolve(true);
 
   function client() {
-    supabaseClient ||= window.supabase.createClient(URL, KEY, {
+    supabaseClient ||= window.supabase.createClient(url, publishableKey, {
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
     });
     return supabaseClient;
