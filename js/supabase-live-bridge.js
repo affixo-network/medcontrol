@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const { url, publishableKey } = globalThis.MedControlSupabaseConfig;
+  const { url, publishableKey, dataSchema } = globalThis.MedControlSupabaseConfig;
 
   let supabaseClient;
   let account;
@@ -8,7 +8,8 @@
 
   function client() {
     supabaseClient ||= window.supabase.createClient(url, publishableKey, {
-      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+      db: { schema: dataSchema === "medcontrol_v2" ? dataSchema : "public" }
     });
     return supabaseClient;
   }
