@@ -17,7 +17,7 @@ function appendText(parent, tag, text) {
   return element;
 }
 
-export function mountLegacyHistory(section, client, userId, t) {
+export function mountLegacyHistory(section, client, userId, t, tablePrefix = "") {
   const heading = section.querySelector('summary');
   const status = section.querySelector('[role="status"]');
   const selector = section.querySelector('select');
@@ -38,9 +38,9 @@ export function mountLegacyHistory(section, client, userId, t) {
     status.textContent = t("loading");
     try {
       const [medications, sharedHistory] = await Promise.all([
-        readPages(client.from("medications").select("id,name,dose,schedule")
+        readPages(client.from(tablePrefix + "medications").select("id,name,dose,schedule")
           .eq("patient_id", patientId).order("id")),
-        readPages(client.from("medication_logs").select("id,medication_id,status,scheduled_at,created_at")
+        readPages(client.from(tablePrefix + "medication_logs").select("id,medication_id,status,scheduled_at,created_at")
           .eq("patient_id", patientId).order("created_at", { ascending: false }).order("id"))
       ]);
       if (request !== selection) return;
@@ -49,7 +49,7 @@ export function mountLegacyHistory(section, client, userId, t) {
       const personalHistory = [];
       const medicationIds = [...medicationNames.keys()];
       for (let offset = 0; offset < medicationIds.length; offset += pageSize) {
-        const records = await readPages(client.from("intake_log")
+        const records = await readPages(client.from(tablePrefix + "intake_log")
           .select("id,medication_id,status,scheduled_time,taken_time")
           .eq("user_id", userId).in("medication_id", medicationIds.slice(offset, offset + pageSize))
           .order("scheduled_time", { ascending: false }).order("id"));
@@ -99,7 +99,7 @@ export function mountLegacyHistory(section, client, userId, t) {
     loading = true;
     status.textContent = t("loading");
     try {
-      const patients = await readPages(client.from("patients").select("id,display_name")
+      const patients = await readPages(client.from(tablePrefix + "patients").select("id,display_name")
         .order("created_at", { ascending: false }).order("id"));
       selector.replaceChildren(new Option(t("legacy_choose_patient"), ""));
       for (const patient of patients) {

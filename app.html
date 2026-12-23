@@ -820,8 +820,10 @@ async function init() {
     applyTexts();
     await loadProfile();
     applyTexts();
-    if (hasLegacyArchive) {
-      mountLegacyHistory(document.getElementById("legacy-archive"), supabase.schema("public"), currentUserId, t);
+    const fixtureArchive = globalThis.MedControlSupabaseConfig?.archiveTestAccounts?.includes(currentUserId);
+    if (hasLegacyArchive || fixtureArchive) {
+      mountLegacyHistory(document.getElementById("legacy-archive"), supabase.schema("public"), currentUserId, t,
+        fixtureArchive ? "mc_qa_archive_" : "");
     }
     cachedPatients = await fetchPatients();
     await renderPatientsList(cachedPatients);
