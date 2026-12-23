@@ -2,7 +2,7 @@
 
 Affixo MedControl is a SaaS application for monitoring medication intake in both individual and team scenarios.
 
-The system is designed to provide clear, reliable, and transparent control over medication schedules with real-time status tracking.
+The system is designed to provide clear, reliable, and transparent control over medication schedules with time-based status tracking.
 
 ---
 
@@ -16,8 +16,8 @@ The system is designed to provide clear, reliable, and transparent control over 
 
 **Team Mode**
 - Multiple participants monitor one patient
-- Each action is recorded with role and email
-- Full transparency of responsibility
+- Each action is linked to an authenticated account.
+- Accepted team members share the patient’s intake history.
 
 ---
 
@@ -37,19 +37,13 @@ Each slot exists independently and has its own status.
 
 Each slot can have only one clear status:
 
-- Waiting  
-- Taken early  
-- Taken on time  
-- Taken late  
-- Missed  
+- Waiting
+- Taken early
+- Taken on time
+- Taken late
+- Overdue
 
-Key rule:
-
-Each action is linked to the **nearest upcoming slot**, not the previous one.
-
-Example:
-- Action at 13:50 → belongs to 14:00 (early)
-- It does NOT belong to 09:00
+An intake action is recorded against the scheduled slot selected on the screen. On a clock-change day, an unavailable local time is shown as needing review and does not offer an intake button. A repeated local time uses its first occurrence.
 
 ---
 
@@ -63,19 +57,7 @@ Example:
 
 ### 5. History
 
-History records:
-
-- actual time of action (not planned time)
-- status
-- role (admin / team_member)
-- user email
-
-Example:
-
-
-Taken — 12.03.2026, 20:07 — admin — affixooperations@gmail.com
-
-Missed — 12.03.2026, 14:03 — team_member — nurse@clinic.org
+History shows the action, medication, planned time, actual time, and actor identifier. The signed-in user sees their own email. Other actors appear by account identifier.
 
 
 ---
@@ -84,7 +66,7 @@ Missed — 12.03.2026, 14:03 — team_member — nurse@clinic.org
 
 - Interface language is linked to selected country
 - User can manually change language
-- All system text is localized
+- The main interface supports multiple languages.
 
 Important rule:
 
@@ -145,9 +127,24 @@ MedControl is designed to ensure:
 
 ## Status
 
-Production-ready UI and logic.
+The repository’s browser configuration points to Supabase Staging. A commercial deployment needs a separately verified production configuration.
 
 Further improvements may include:
 - backend validation hardening
 - extended analytics
 - notifications
+
+## Separate commercial build
+
+The checked-in [Vercel configuration](vercel.json) and the source assets keep their Staging configuration. The separate [commercial Vercel profile](deployment/vercel.commercial.json) builds only the application assets to `dist-commercial/`. Use that profile on a separate hosting project and domain.
+
+Set these build variables in the commercial project's **Production** scope only:
+
+| Variable | Value |
+|---|---|
+| `MEDCONTROL_COMMERCIAL_SUPABASE_REF` | Approved commercial Supabase project reference, the 20-character subdomain of its Supabase URL |
+| `MEDCONTROL_COMMERCIAL_SUPABASE_PUBLISHABLE_KEY` | Publishable browser key from that same project, beginning with `sb_publishable_` |
+
+With the variables set, `node scripts/build-commercial.mjs` creates the artifact for review. It requires a new output directory and fails before generating files when a setting is missing, the Staging configuration is supplied, or Vercel is building a Preview or Development deployment. The command performs no database or deployment operations.
+
+The commercial build uses settings shared by the main and older application screens. Before putting it into service, verify that the approved project has the required schema, email delivery, and allowed Auth callback URLs for the commercial domain. Run the smoke test with synthetic accounts on an isolated environment.

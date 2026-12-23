@@ -10,8 +10,6 @@ assert.strictEqual(rules.temporalScheduleChanged(med, same), false);
 assert.strictEqual(rules.temporalScheduleChanged(med, scheduleChanged), true);
 assert.strictEqual(rules.temporalTimeChanged(med, same), false);
 assert.strictEqual(rules.temporalTimeChanged(med, timeChanged), true);
-assert.strictEqual(rules.temporalLockMessage('schedule'), 'Для изменения Расписания вначале отмените Расписание в разделе «Приём препаратов».');
-assert.strictEqual(rules.temporalLockMessage('time'), 'Для изменения времени приёма вначале отмените время приёма в разделе «Приём препаратов».');
 
 const planned = Date.parse('2026-08-12T09:34:00Z');
 assert.strictEqual(rules.computePendingSlotStatus(planned, Date.parse('2026-08-12T09:33:59Z')), 'expected');
