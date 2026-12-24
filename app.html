@@ -168,6 +168,11 @@ Object.assign(I18N.en, {
   invitation_error: "Could not load or accept invitations. Reload the page to retry.",
   invite_created: "Invitation saved. Ask the recipient to sign in to MedControl with this email and accept it in the app.",
   invite_to_team: "Invite a caregiver to monitor this patient.",
+  revoke_invitation: "Cancel invitation",
+  revoke_access: "Remove access",
+  revoke_confirm: "Cancel this invitation or remove this caregiver’s access?",
+  revoke_error: "Could not remove access. Reload the page and try again.",
+  revoke_done: "Access removed.",
   skipped_clock_time: "This local time does not exist today. Review the schedule.",
   patient_name: "Patient name",
   create_patient: "Create patient",
@@ -180,6 +185,11 @@ Object.assign(I18N.ru, {
   invitation_error: "Не удалось загрузить или принять приглашения. Обновите страницу и повторите попытку.",
   invite_created: "Приглашение сохранено. Попросите получателя войти в МедКонтроль с этим адресом и принять приглашение в приложении.",
   invite_to_team: "Пригласите помощника для совместного наблюдения.",
+  revoke_invitation: "Отменить приглашение",
+  revoke_access: "Закрыть доступ",
+  revoke_confirm: "Отменить это приглашение или закрыть доступ помощнику?",
+  revoke_error: "Не удалось закрыть доступ. Обновите страницу и повторите попытку.",
+  revoke_done: "Доступ закрыт.",
   skipped_clock_time: "Сегодня этого времени нет из-за перевода часов. Проверьте расписание.",
   patient_name: "Имя пациента",
   create_patient: "Создать карточку пациента",
@@ -210,6 +220,11 @@ Object.assign(I18N.ru, {
   legacy_load_error: "Не удалось загрузить старые записи. Попробуйте открыть раздел снова."
 });
 Object.assign(I18N.hy, {
+  revoke_invitation: "Չեղարկել հրավերը",
+  revoke_access: "Փակել հասանելիությունը",
+  revoke_confirm: "Չեղարկե՞լ այս հրավերը կամ փակե՞լ օգնականի հասանելիությունը։",
+  revoke_error: "Չհաջողվեց փակել հասանելիությունը։ Թարմացրեք էջը և նորից փորձեք։",
+  revoke_done: "Հասանելիությունը փակված է։",
   legacy_archive: "Նախորդ գրառումներ (միայն դիտում)",
   legacy_choose_patient: "Ընտրեք պացիենտին",
   legacy_unnamed_patient: "Անանուն պացիենտ",
@@ -721,12 +736,45 @@ async function loadTeamMembers() {
   const selection = patientSelection;
   if (!patientId) return;
   const { data: members, error } = await database.from("patient_memberships")
-    .select("user_id,role,status,invited_email,created_at").eq("patient_id",patientId).order("created_at",{ascending:true});
+    .select("id,user_id,role,status,invited_email,created_at").eq("patient_id",patientId).order("created_at",{ascending:true});
   if (!isCurrentPatient(patientId, selection)) return;
   if (error) { teamMembersListEl.innerHTML=`<li>${escapeHtml(t("team_list_error")+error.message)}</li>`; return; }
   const rows=members||[]; currentMode = rows.filter(x=>x.status==="accepted").length > 1 || rows.some(x=>x.status==="invited") ? "team" : "standard"; updateModeUI(currentMode);
   if (!rows.length) teamMembersListEl.innerHTML=`<li>${escapeHtml(t("no_team_members"))}</li>`;
-  rows.forEach(m=>{ const li=document.createElement("li"); li.textContent=`${m.invited_email || (m.user_id ? m.user_id.slice(0,8) : "member")} — ${m.role} — ${m.status}`; teamMembersListEl.appendChild(li); });
+  for (const member of rows) {
+    const item = document.createElement("li");
+    item.textContent = `${member.invited_email || (member.user_id ? member.user_id.slice(0,8) : "member")} — ${member.role} — ${member.status}`;
+    if (["owner", "admin"].includes(selectedRole) && member.role === "caregiver" &&
+        member.user_id !== currentUserId && ["invited", "accepted"].includes(member.status)) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = t(member.status === "invited" ? "revoke_invitation" : "revoke_access");
+      button.onclick = async () => {
+        if (!isCurrentPatient(patientId, selection) || !confirm(t("revoke_confirm"))) return;
+        button.disabled = true;
+        try {
+          const email = member.invited_email?.trim().toLowerCase();
+          const pendingDuplicates = email ? rows.filter(row => row.role === "caregiver" &&
+            row.status === "invited" && row.invited_email?.trim().toLowerCase() === email) : [];
+          const membershipIds = [member.id, ...pendingDuplicates.map(row => row.id)];
+          const { data, error } = await database.from("patient_memberships")
+            .update({status: "revoked"})
+            .in("id", membershipIds).eq("patient_id", patientId).eq("role", "caregiver")
+            .in("status", ["invited", "accepted"]).select("id");
+          if (!isCurrentPatient(patientId, selection)) return;
+          if (error || !data?.length) throw error || new Error(t("revoke_error"));
+          await loadTeamMembers();
+          if (isCurrentPatient(patientId, selection)) teamInviteStatusEl.textContent = t("revoke_done");
+        } catch {
+          if (isCurrentPatient(patientId, selection)) teamInviteStatusEl.textContent = t("revoke_error");
+        } finally {
+          button.disabled = false;
+        }
+      };
+      item.append(" ", button);
+    }
+    teamMembersListEl.appendChild(item);
+  }
 }
 addTeamMemberBtn.onclick = async () => {
   if (!selectedPatientId) { teamEmailStatusEl.textContent=t("select_patient_first"); return; }
