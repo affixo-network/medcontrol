@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://havdtfcfqhxwdtiqqdej.supabase.co; script-src 'sha256-8bsu1UkM8d2TOYXlKSsr98kfnZCLzQPxlNDDHK2pwvk='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Тестовый вход · МедКонтроль</title>
+<style>
+  body { font: 1rem/1.55 system-ui, sans-serif; margin: 0; background: #f2f6fa; color: #172431; }
+  main { max-width: 31rem; margin: 3rem auto; padding: 2rem; background: white; border-radius: 1rem; }
+  h1 { font-size: 1.55rem; line-height: 1.2; }
+  [hidden] { display: none !important; }
+  form { display: grid; gap: .6rem; margin: 1.4rem 0; }
+  input, button { font: inherit; padding: .6rem .75rem; border: 1px solid #64748b; border-radius: .4rem; }
+  button { background: #12496a; color: white; border-color: #12496a; }
+  button:disabled { opacity: .6; }
+  @media (max-width: 38rem) { main { margin: 1rem; padding: 1.25rem; } }
+</style>
+<main>
+  <h1>Тестовый вход в МедКонтроль</h1>
+  <p>Для тестовых учётных записей Staging.</p>
+  <form id="request" autocomplete="off">
+    <label for="email">Адрес тестового ящика</label>
+    <input id="email" type="email" autocomplete="off" required disabled>
+    <button disabled>Отправить письмо</button>
+  </form>
+  <form id="verify" autocomplete="off">
+    <label for="link">Ссылка входа из письма</label>
+    <input id="link" type="url" autocomplete="off" spellcheck="false" required disabled>
+    <button disabled>Войти по ссылке</button>
+  </form>
+  <p id="status" role="status"></p>
+  <button type="button" id="logout" hidden>Выйти</button>
+</main>
+<script>
+const origin = 'https://medcontrol.affixo.network';
+const staging = 'https://havdtfcfqhxwdtiqqdej.supabase.co';
+const key = 'sb_publishable_WRIoU60I_CWO1oOXYootow_8g3UYdBL';
+const callback = origin + '/staging-sign-in';
+const statusLine = document.getElementById('status');
+const requestForm = document.getElementById('request');
+const verifyForm = document.getElementById('verify');
+const logout = document.getElementById('logout');
+let accessToken;
+
+async function call(path, method, data, token) {
+  const headers = { apikey: key };
+  if (data) headers['Content-Type'] = 'application/json';
+  if (token) headers.Authorization = 'Bearer ' + token;
+  const response = await fetch(staging + '/auth/v1/' + path, {
+    method, headers, body: data && JSON.stringify(data), redirect: 'error'
+  });
+  if (!response.ok) throw new Error(String(response.status));
+  return response.status === 204 ? null : response.json();
+}
+
+function setSignedIn(token) {
+  accessToken = token;
+  requestForm.hidden = verifyForm.hidden = Boolean(token);
+  logout.hidden = !token;
+  statusLine.textContent = token ? 'Вход в Staging подтверждён.' : 'Вы вышли из Staging.';
+}
+
+function enable(form, action, errorMessage) {
+  form.querySelectorAll('input, button').forEach(element => { element.disabled = false; });
+  const button = form.querySelector('button');
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      await action();
+    } catch (error) {
+      statusLine.textContent = error.message === '429' ? 'Достигнут лимит отправки писем. Повторите позже.' : errorMessage;
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+
+async function confirmSession(token) {
+  const user = await call('user', 'GET', null, token);
+  if (!user?.id || !user.email_confirmed_at) throw new Error('Unconfirmed test user');
+  setSignedIn(token);
+}
+
+if (location.href.split(/[?#]/)[0] === callback) {
+  enable(requestForm, async () => {
+    const email = document.getElementById('email').value.trim();
+    await call('otp?redirect_to=' + encodeURIComponent(callback), 'POST', {email, create_user: false});
+    statusLine.textContent = 'Письмо отправлено. Скопируйте ссылку из письма в поле выше.';
+  }, 'Не удалось отправить письмо для этой учётной записи Staging.');
+
+  enable(verifyForm, async () => {
+    const input = document.getElementById('link');
+    const raw = input.value;
+    input.value = '';
+    const link = new URL(raw);
+    const hash = link.searchParams.get('token');
+    if (link.origin !== staging || link.username || link.password || link.pathname !== '/auth/v1/verify' ||
+        !/^[A-Za-z0-9_-]{12,160}$/.test(hash || '') ||
+        !['magiclink', 'signup', 'email'].includes(link.searchParams.get('type'))) throw new Error('Invalid Staging link');
+    const session = await call('verify', 'POST', {token_hash: hash, type: 'email'});
+    await confirmSession(session.access_token);
+  }, 'Ссылка Staging недействительна, истекла или уже использована.');
+
+  logout.onclick = async () => {
+    logout.disabled = true;
+    try {
+      await call('logout?scope=local', 'POST', null, accessToken);
+      setSignedIn(null);
+    } catch {
+      statusLine.textContent = 'Не удалось завершить сессию. Повторите выход.';
+    } finally {
+      logout.disabled = false;
+    }
+  };
+
+  if (location.hash) {
+    const token = new URLSearchParams(location.hash.slice(1)).get('access_token');
+    history.replaceState(null, '', location.pathname);
+    if (token) confirmSession(token).catch(() => {
+      statusLine.textContent = 'Не удалось подтвердить сессию Staging.';
+    });
+  }
+} else {
+  statusLine.textContent = 'Откройте тестовый маршрут на рабочем домене.';
+}
+</script>
