@@ -89,6 +89,9 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./supabase-config.js";
 const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+const database = globalThis.MedControlSupabaseConfig?.dataSchema === "medcontrol_v2"
+  ? supabase.schema("medcontrol_v2")
+  : supabase;
 
 const COUNTRY_CONFIG = {
   AM: { countryName: "Armenia", timeZone: "Asia/Yerevan", lang: "hy", native: "Հայերեն" },
@@ -137,7 +140,7 @@ async function init() {
     return;
   }
   const userId = sessionData.session.user.id;
-  const { data: profile, error } = await supabase
+  const { data: profile, error } = await database
     .from("profiles")
     .select("country, timezone, interface_language")
     .eq("id", userId)
@@ -165,7 +168,7 @@ async function init() {
       timezone: timezoneEl.value,
       interface_language: uiLangEl.value
     };
-    const { error: saveError } = await supabase.from("profiles").upsert(payload, { onConflict: "id" });
+    const { error: saveError } = await database.from("profiles").upsert(payload, { onConflict: "id" });
     if (saveError) {
       saveStatusEl.textContent = saveError.message;
       saveStatusEl.className = "";

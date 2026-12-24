@@ -75,6 +75,14 @@
         <pre id="err" class="danger" style="white-space:pre-wrap;"></pre>
       </section>
 
+      <details class="card" id="legacy-archive" hidden>
+        <summary></summary>
+        <label for="legacy-archive-patient"></label>
+        <select id="legacy-archive-patient" disabled></select>
+        <p class="muted" role="status"></p>
+        <div data-history></div>
+      </details>
+
       <section class="card">
         <h2 id="t_meds">Medications</h2>
         <ul id="meds" class="meds" style="padding:0;margin:0;"></ul>
@@ -127,7 +135,10 @@
 <script type="module">
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./supabase-config.js";
+import { mountLegacyHistory } from "./js/legacy-history.js";
 const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+const hasLegacyArchive = globalThis.MedControlSupabaseConfig?.dataSchema === "medcontrol_v2";
+const database = hasLegacyArchive ? supabase.schema("medcontrol_v2") : supabase;
 
 const COUNTRY_CONFIG = {
   AM: { countryName: "Armenia", timeZone: "Asia/Yerevan", lang: "hy" },
@@ -157,6 +168,11 @@ Object.assign(I18N.en, {
   invitation_error: "Could not load or accept invitations. Reload the page to retry.",
   invite_created: "Invitation saved. Ask the recipient to sign in to MedControl with this email and accept it in the app.",
   invite_to_team: "Invite a caregiver to monitor this patient.",
+  revoke_invitation: "Cancel invitation",
+  revoke_access: "Remove access",
+  revoke_confirm: "Cancel this invitation or remove this caregiver’s access?",
+  revoke_error: "Could not remove access. Reload the page and try again.",
+  revoke_done: "Access removed.",
   skipped_clock_time: "This local time does not exist today. Review the schedule.",
   patient_name: "Patient name",
   create_patient: "Create patient",
@@ -169,11 +185,55 @@ Object.assign(I18N.ru, {
   invitation_error: "Не удалось загрузить или принять приглашения. Обновите страницу и повторите попытку.",
   invite_created: "Приглашение сохранено. Попросите получателя войти в МедКонтроль с этим адресом и принять приглашение в приложении.",
   invite_to_team: "Пригласите помощника для совместного наблюдения.",
+  revoke_invitation: "Отменить приглашение",
+  revoke_access: "Закрыть доступ",
+  revoke_confirm: "Отменить это приглашение или закрыть доступ помощнику?",
+  revoke_error: "Не удалось закрыть доступ. Обновите страницу и повторите попытку.",
+  revoke_done: "Доступ закрыт.",
   skipped_clock_time: "Сегодня этого времени нет из-за перевода часов. Проверьте расписание.",
   patient_name: "Имя пациента",
   create_patient: "Создать карточку пациента",
   patient_create_error: "Не удалось создать карточку пациента: ",
   patient_created_reload: "Карточка создана. Обновите страницу, чтобы её открыть."
+});
+
+Object.assign(I18N.en, {
+  legacy_archive: "Previous records (read-only)",
+  legacy_choose_patient: "Choose a patient",
+  legacy_unnamed_patient: "Unnamed patient",
+  legacy_unknown_medication: "Medication name unavailable",
+  legacy_shared_history: "Patient history",
+  legacy_personal_history: "Personal intake history",
+  legacy_recorded_at: "Recorded:",
+  legacy_taken_at: "Taken:",
+  legacy_load_error: "Could not load previous records. Try opening this section again."
+});
+Object.assign(I18N.ru, {
+  legacy_archive: "Старые записи (только просмотр)",
+  legacy_choose_patient: "Выберите пациента",
+  legacy_unnamed_patient: "Пациент без имени",
+  legacy_unknown_medication: "Название препарата недоступно",
+  legacy_shared_history: "История пациента",
+  legacy_personal_history: "Личная история приёма",
+  legacy_recorded_at: "Записано:",
+  legacy_taken_at: "Принято:",
+  legacy_load_error: "Не удалось загрузить старые записи. Попробуйте открыть раздел снова."
+});
+Object.assign(I18N.hy, {
+  revoke_invitation: "Չեղարկել հրավերը",
+  revoke_access: "Փակել հասանելիությունը",
+  revoke_confirm: "Չեղարկե՞լ այս հրավերը կամ փակե՞լ օգնականի հասանելիությունը։",
+  revoke_error: "Չհաջողվեց փակել հասանելիությունը։ Թարմացրեք էջը և նորից փորձեք։",
+  revoke_done: "Հասանելիությունը փակված է։",
+  legacy_archive: "Նախորդ գրառումներ (միայն դիտում)",
+  legacy_choose_patient: "Ընտրեք պացիենտին",
+  legacy_unnamed_patient: "Անանուն պացիենտ",
+  legacy_unknown_medication: "Դեղի անունը հասանելի չէ",
+  legacy_shared_history: "Պացիենտի պատմություն",
+  legacy_personal_history: "Ընդունման անձնական պատմություն",
+  legacy_recorded_at: "Գրանցված է՝",
+  legacy_taken_at: "Ընդունված է՝",
+  legacy_load_error: "Չհաջողվեց բեռնել նախորդ գրառումները։ Նորից բացեք բաժինը։"
 });
 
 ["de","fr","ar","zh","ja"].forEach((k) => {
@@ -346,7 +406,7 @@ function medicationDoseLabel(m) {
   return `${m.intake_quantity ?? ""} ${intakeUnit || ""} (${m.content_value ?? ""} ${contentUnit || ""})`.trim();
 }
 async function effectiveTakenEvent(patientId, medicationId, plannedAt) {
-  const { data, error } = await supabase.from("intake_events")
+  const { data, error } = await database.from("intake_events")
     .select("id,event_type,supersedes_event_id,actual_at")
     .eq("patient_id", patientId).eq("medication_id", medicationId).eq("planned_at", plannedAt)
     .order("created_at", { ascending: true });
@@ -427,7 +487,7 @@ async function loadProfile() {
   currentUserId = sessionData.session.user.id;
   profileEmail = sessionData.session.user.email || "(no email)";
   const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-  const { data: profile, error: profileError } = await supabase.from("profiles")
+  const { data: profile, error: profileError } = await database.from("profiles")
     .select("id,display_name,interface_language,country,timezone").eq("id", currentUserId).maybeSingle();
   if (profileError) throw profileError;
   const safe = profile || {};
@@ -441,12 +501,12 @@ async function loadProfile() {
   startLocalClock();
   statusEl.textContent = `${t("logged_in_as")} ${profileEmail}`;
   addMedSectionEl.style.display = "none";
-  await supabase.from("profiles").upsert({ id: currentUserId, timezone: currentTimezone }, { onConflict: "id" });
+  await database.from("profiles").upsert({ id: currentUserId, timezone: currentTimezone }, { onConflict: "id" });
 }
 
 async function fetchPatients() {
   errEl.textContent = "";
-  const { data, error } = await supabase.from("patients")
+  const { data, error } = await database.from("patients")
     .select("id,display_name,timezone,created_at").order("created_at", { ascending:false });
   if (error) throw error;
   return data || [];
@@ -460,7 +520,7 @@ newPatientForm.onsubmit = async event => {
   errEl.textContent = "";
   let created = false;
   try {
-    const { data: patientId, error } = await supabase.rpc("create_patient", {
+    const { data: patientId, error } = await database.rpc("create_patient", {
       patient_name: name,
       patient_timezone: currentTimezone
     });
@@ -508,7 +568,7 @@ async function selectPatient(patientId, displayName, patientTimezone = "UTC") {
   currentPatientName = displayName;
   selectedPatientTimezone = patientTimezone || "UTC";
   await renderSelectedHeader();
-  const { data: membership, error } = await supabase.from("patient_memberships")
+  const { data: membership, error } = await database.from("patient_memberships")
     .select("role,status").eq("patient_id", patientId).eq("user_id", currentUserId).eq("status","accepted").maybeSingle();
   if (!isCurrentPatient(patientId, selection)) return;
   if (error) { errEl.textContent = t("patients_error") + error.message; return; }
@@ -526,7 +586,7 @@ async function loadMeds() {
   const patientId = selectedPatientId;
   const selection = patientSelection;
   if (!patientId) return;
-  const { data, error } = await supabase.from("medications")
+  const { data, error } = await database.from("medications")
     .select("id,name,content_value,content_unit,content_unit_other,intake_quantity,intake_unit,intake_unit_other,active,cancelled,created_at")
     .eq("patient_id", patientId).order("created_at", { ascending:false });
   if (!isCurrentPatient(patientId, selection)) return;
@@ -548,7 +608,7 @@ async function mark(medicationId, plannedAt, action) {
   intakeInFlight.add(key);
   try {
     if (action === "taken") {
-      const { error } = await supabase.rpc("record_taken_intake", {
+      const { error } = await database.rpc("record_taken_intake", {
         target_patient_id: patientId,
         target_medication_id: medicationId,
         target_planned_at: plannedAt,
@@ -558,7 +618,7 @@ async function mark(medicationId, plannedAt, action) {
     } else if (action === "cancelled" || action === "reversal") {
       const prior = await effectiveTakenEvent(patientId, medicationId, plannedAt);
       if (!prior || !isCurrentPatient(patientId, selection)) return;
-      const { error } = await supabase.from("intake_events").insert({
+      const { error } = await database.from("intake_events").insert({
         patient_id: patientId,
         medication_id: medicationId,
         event_type: action,
@@ -585,13 +645,13 @@ async function loadToday() {
   const now = new Date();
   const today = patientToday(timezone, now);
   const nowMs = now.getTime();
-  const { data: meds, error: medsErr } = await supabase.from("medications")
+  const { data: meds, error: medsErr } = await database.from("medications")
     .select("id,name,content_value,content_unit,content_unit_other,intake_quantity,intake_unit,intake_unit_other")
     .eq("patient_id", patientId).eq("active", true).eq("cancelled", false);
   if (!isCurrentPatient(patientId, selection)) return;
   if (medsErr) { todayEl.textContent = t("today_error") + medsErr.message; return; }
   if (!meds?.length) { todayEl.textContent = t("no_meds"); return; }
-  const { data: schedules, error: schErr } = await supabase.from("medication_schedules")
+  const { data: schedules, error: schErr } = await database.from("medication_schedules")
     .select("id,medication_id,schedule_type,weekdays,explicit_dates,start_date,end_date")
     .eq("patient_id", patientId);
   if (!isCurrentPatient(patientId, selection)) return;
@@ -600,7 +660,7 @@ async function loadToday() {
   const ids = activeSchedules.map(s => s.id);
   let times = [];
   if (ids.length) {
-    const r = await supabase.from("medication_schedule_times").select("schedule_id,time_of_day")
+    const r = await database.from("medication_schedule_times").select("schedule_id,time_of_day")
       .eq("patient_id", patientId).in("schedule_id", ids).order("time_of_day");
     if (!isCurrentPatient(patientId, selection)) return;
     if (r.error) { todayEl.textContent = t("today_error") + r.error.message; return; }
@@ -653,7 +713,7 @@ async function loadHistory() {
   const selection = patientSelection;
   if (!patientId) return;
   const since = new Date(Date.now()-7*24*60*60*1000).toISOString();
-  const { data, error } = await supabase.from("intake_events")
+  const { data, error } = await database.from("intake_events")
     .select("event_type,planned_at,actual_at,status,actor_user_id,created_at,medication_id,supersedes_event_id,medications(name)")
     .eq("patient_id", patientId).gte("created_at",since).order("created_at",{ascending:false}).limit(100);
   if (!isCurrentPatient(patientId, selection)) return;
@@ -675,13 +735,46 @@ async function loadTeamMembers() {
   const patientId = selectedPatientId;
   const selection = patientSelection;
   if (!patientId) return;
-  const { data: members, error } = await supabase.from("patient_memberships")
-    .select("user_id,role,status,invited_email,created_at").eq("patient_id",patientId).order("created_at",{ascending:true});
+  const { data: members, error } = await database.from("patient_memberships")
+    .select("id,user_id,role,status,invited_email,created_at").eq("patient_id",patientId).order("created_at",{ascending:true});
   if (!isCurrentPatient(patientId, selection)) return;
   if (error) { teamMembersListEl.innerHTML=`<li>${escapeHtml(t("team_list_error")+error.message)}</li>`; return; }
   const rows=members||[]; currentMode = rows.filter(x=>x.status==="accepted").length > 1 || rows.some(x=>x.status==="invited") ? "team" : "standard"; updateModeUI(currentMode);
   if (!rows.length) teamMembersListEl.innerHTML=`<li>${escapeHtml(t("no_team_members"))}</li>`;
-  rows.forEach(m=>{ const li=document.createElement("li"); li.textContent=`${m.invited_email || (m.user_id ? m.user_id.slice(0,8) : "member")} — ${m.role} — ${m.status}`; teamMembersListEl.appendChild(li); });
+  for (const member of rows) {
+    const item = document.createElement("li");
+    item.textContent = `${member.invited_email || (member.user_id ? member.user_id.slice(0,8) : "member")} — ${member.role} — ${member.status}`;
+    if (["owner", "admin"].includes(selectedRole) && member.role === "caregiver" &&
+        member.user_id !== currentUserId && ["invited", "accepted"].includes(member.status)) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = t(member.status === "invited" ? "revoke_invitation" : "revoke_access");
+      button.onclick = async () => {
+        if (!isCurrentPatient(patientId, selection) || !confirm(t("revoke_confirm"))) return;
+        button.disabled = true;
+        try {
+          const email = member.invited_email?.trim().toLowerCase();
+          const pendingDuplicates = email ? rows.filter(row => row.role === "caregiver" &&
+            row.status === "invited" && row.invited_email?.trim().toLowerCase() === email) : [];
+          const membershipIds = [member.id, ...pendingDuplicates.map(row => row.id)];
+          const { data, error } = await database.from("patient_memberships")
+            .update({status: "revoked"})
+            .in("id", membershipIds).eq("patient_id", patientId).eq("role", "caregiver")
+            .in("status", ["invited", "accepted"]).select("id");
+          if (!isCurrentPatient(patientId, selection)) return;
+          if (error || !data?.length) throw error || new Error(t("revoke_error"));
+          await loadTeamMembers();
+          if (isCurrentPatient(patientId, selection)) teamInviteStatusEl.textContent = t("revoke_done");
+        } catch {
+          if (isCurrentPatient(patientId, selection)) teamInviteStatusEl.textContent = t("revoke_error");
+        } finally {
+          button.disabled = false;
+        }
+      };
+      item.append(" ", button);
+    }
+    teamMembersListEl.appendChild(item);
+  }
 }
 addTeamMemberBtn.onclick = async () => {
   if (!selectedPatientId) { teamEmailStatusEl.textContent=t("select_patient_first"); return; }
@@ -689,7 +782,7 @@ addTeamMemberBtn.onclick = async () => {
   const email=String(teamEmailEl.value||"").trim().toLowerCase(); if(!email || !teamEmailEl.checkValidity()){teamEmailStatusEl.textContent=t("enter_team_email");return;}
   const patientId = selectedPatientId;
   const selection = patientSelection;
-  const { error } = await supabase.from("patient_memberships").insert({patient_id:patientId,user_id:null,role:'caregiver',status:'invited',invited_email:email,invited_by:currentUserId});
+  const { error } = await database.from("patient_memberships").insert({patient_id:patientId,user_id:null,role:'caregiver',status:'invited',invited_email:email,invited_by:currentUserId});
   if (!isCurrentPatient(patientId, selection)) return;
   if(error){teamEmailStatusEl.textContent=t("invite_save_error")+error.message;return;}
   teamEmailEl.value=""; teamEmailStatusEl.textContent=t("invite_created"); await loadTeamMembers();
@@ -715,7 +808,7 @@ document.getElementById("addMed").onclick = async () => {
   const schedule_data={scheduleType:'daily',weekdays:[],explicitDates:[],startDate:start,endDate:end};
   const patientId = selectedPatientId;
   const selection = patientSelection;
-  const { error } = await supabase.rpc('create_medication_with_schedule',{target_patient_id:patientId,medication_data,schedule_data,schedule_times:slots.map(x=>`${x}:00`)});
+  const { error } = await database.rpc('create_medication_with_schedule',{target_patient_id:patientId,medication_data,schedule_data,schedule_times:slots.map(x=>`${x}:00`)});
   if (!isCurrentPatient(patientId, selection)) return;
   if(error){alert(t("cannot_add_med")+error.message);return;}
   ['medName','contentValue','doseValue','doseCustom','medSlots'].forEach(id=>document.getElementById(id).value=''); document.getElementById('doseUnit').value=''; doseCustomEl.style.display='none';
@@ -734,7 +827,7 @@ async function loadMyInvitations() {
   const section = document.getElementById("my-invitations");
   const list = document.getElementById("invitations-list");
   const message = document.getElementById("invitation-error");
-  const { data, error } = await supabase.rpc("list_my_patient_invitations");
+  const { data, error } = await database.rpc("list_my_patient_invitations");
   list.replaceChildren();
   message.textContent = error ? t("invitation_error") : "";
   section.hidden = !error && !data?.length;
@@ -747,7 +840,7 @@ async function loadMyInvitations() {
     button.onclick = async () => {
       button.disabled = true;
       try {
-        const { data: patientId, error: acceptError } = await supabase.rpc("accept_patient_invitation", {
+        const { data: patientId, error: acceptError } = await database.rpc("accept_patient_invitation", {
           target_invitation_id: invitation.invitation_id
         });
         if (acceptError) throw acceptError;
@@ -775,6 +868,9 @@ async function init() {
     applyTexts();
     await loadProfile();
     applyTexts();
+    if (hasLegacyArchive) {
+      mountLegacyHistory(document.getElementById("legacy-archive"), supabase.schema("public"), currentUserId, t);
+    }
     cachedPatients = await fetchPatients();
     await renderPatientsList(cachedPatients);
     newPatientForm.hidden = cachedPatients.length > 0;

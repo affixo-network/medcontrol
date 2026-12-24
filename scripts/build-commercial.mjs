@@ -8,6 +8,7 @@ const destination = resolve(process.argv[2] ?? join(repository, 'dist-commercial
 const projectRef = process.env.MEDCONTROL_COMMERCIAL_SUPABASE_REF?.trim();
 const publishableKey = process.env.MEDCONTROL_COMMERCIAL_SUPABASE_PUBLISHABLE_KEY?.trim();
 const vercelEnvironment = process.env.VERCEL_ENV;
+const dataSchema = process.env.MEDCONTROL_COMMERCIAL_DATA_SCHEMA?.trim() || 'public';
 const staging = globalThis.MedControlSupabaseConfig;
 
 if (vercelEnvironment && vercelEnvironment !== 'production') {
@@ -18,6 +19,10 @@ if (!/^[a-z0-9]{20}$/.test(projectRef ?? '')) {
 }
 if (!/^sb_publishable_[A-Za-z0-9_-]{16,}$/.test(publishableKey ?? '')) {
   throw new Error('Set MEDCONTROL_COMMERCIAL_SUPABASE_PUBLISHABLE_KEY to a browser publishable key.');
+}
+
+if (!['public', 'medcontrol_v2'].includes(dataSchema)) {
+  throw new Error('MEDCONTROL_COMMERCIAL_DATA_SCHEMA must be public or medcontrol_v2.');
 }
 
 const url = `https://${projectRef}.supabase.co`;
@@ -37,6 +42,6 @@ cpSync(join(repository, 'js'), join(destination, 'js'), {
 });
 writeFileSync(
   join(destination, config),
-  `globalThis.MedControlSupabaseConfig = Object.freeze(${JSON.stringify({ url, publishableKey })});\n`
+  `globalThis.MedControlSupabaseConfig = Object.freeze(${JSON.stringify(dataSchema === 'public' ? { url, publishableKey } : { url, publishableKey, dataSchema })});\n`
 );
 console.log('Commercial static artifact built.');

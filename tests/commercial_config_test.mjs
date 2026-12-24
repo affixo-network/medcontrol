@@ -18,7 +18,8 @@ const environment = {
   ...process.env,
   MEDCONTROL_COMMERCIAL_SUPABASE_REF: commercialRef,
   MEDCONTROL_COMMERCIAL_SUPABASE_PUBLISHABLE_KEY: commercialKey,
-  VERCEL_ENV: 'production'
+  VERCEL_ENV: 'production',
+  MEDCONTROL_COMMERCIAL_DATA_SCHEMA: ''
 };
 
 function build(name, overrides = {}) {
@@ -38,7 +39,8 @@ try {
     ['staging project', { MEDCONTROL_COMMERCIAL_SUPABASE_REF: stagingRef }],
     ['staging key', { MEDCONTROL_COMMERCIAL_SUPABASE_PUBLISHABLE_KEY: staging.publishableKey }],
     ['secret key', { MEDCONTROL_COMMERCIAL_SUPABASE_PUBLISHABLE_KEY: 'sb_secret_example_for_offline_test' }],
-    ['preview deployment', { VERCEL_ENV: 'preview' }]
+    ['preview deployment', { VERCEL_ENV: 'preview' }],
+    ['invalid data schema', { MEDCONTROL_COMMERCIAL_DATA_SCHEMA: 'unexpected' }]
   ]) {
     const result = build(name, override);
     assert.notEqual(result.status, 0, name);
@@ -81,6 +83,13 @@ try {
     runInContext(readFileSync(join(built.directory, file), 'utf8'), context);
   }
   assert.deepEqual(window.MedControlSupabaseBridge.client(), { url: commercialUrl, key: commercialKey });
+
+  const v2 = build('commercial-v2', { MEDCONTROL_COMMERCIAL_DATA_SCHEMA: 'medcontrol_v2' });
+  assert.equal(v2.status, 0, v2.stderr);
+  const v2Config = createContext({});
+  runInContext(readFileSync(join(v2.directory, configName), 'utf8'), v2Config);
+  assert.equal(v2Config.MedControlSupabaseConfig.dataSchema, 'medcontrol_v2');
+  assert.ok(existsSync(join(v2.directory, 'js/legacy-history.js')));
 
   console.log('commercial_config_test: PASS');
 } finally {
